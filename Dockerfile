@@ -5,11 +5,10 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/files ./cmd/files
 
-FROM alpine:3.22
-RUN apk add --no-cache ca-certificates && addgroup -g 10001 files && adduser -D -u 10001 -G files files
+FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=build /out/files /usr/local/bin/files
-USER files
+USER 10001:10001
 ENV SERVICE_PORT=8080
 EXPOSE 8080
-HEALTHCHECK --interval=15s --timeout=3s --start-period=10s CMD wget -q -O /dev/null http://127.0.0.1:${SERVICE_PORT:-8080}/readyz || exit 1
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s CMD ["/usr/local/bin/files", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/files"]

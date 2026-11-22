@@ -14,6 +14,7 @@ import (
 	"github.com/razzie-cloud/files/internal/app"
 	"github.com/razzie-cloud/files/internal/config"
 	"github.com/razzie-cloud/files/internal/db"
+	"github.com/razzie-cloud/files/internal/healthcheck"
 	"github.com/razzie-cloud/files/internal/logging"
 	"github.com/razzie-cloud/files/internal/secrets"
 	rclonestorage "github.com/razzie-cloud/files/internal/storage/rclone"
@@ -102,6 +103,9 @@ func run() error {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
+		os.Exit(healthcheck.Run())
+	}
 	if err := logging.Setup("files"); err != nil {
 		slog.Error(err.Error(), "event", "config.invalid", "field", "LOG_LEVEL")
 		os.Exit(1)

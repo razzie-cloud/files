@@ -5,9 +5,8 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/files-dev-s3 ./cmd/files-dev-s3
 
-FROM alpine:3.22
-RUN addgroup -g 10001 files && adduser -D -u 10001 -G files files
+FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=build /out/files-dev-s3 /usr/local/bin/files-dev-s3
-USER files
+USER 10001:10001
 EXPOSE 9000
 ENTRYPOINT ["/usr/local/bin/files-dev-s3"]
