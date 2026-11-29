@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"net/http"
 	"os"
 	"os/exec"
@@ -17,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/razzie-cloud/files/internal/web"
 	"golang.org/x/net/websocket"
 )
 
@@ -60,11 +62,18 @@ func Root() string {
 }
 func Read(path string) []byte { b, e := os.ReadFile(filepath.Join(Root(), path)); check(e); return b }
 func Template(name string) string {
-	s := strings.SplitN(string(Read("internal/web/templates.html")), `{{define "`+name+`"}}`, 2)
-	if len(s) != 2 {
-		panic("template missing: " + name)
+	source := string(Read("internal/web/templates.html"))
+	extract := func(name string) string {
+		s := strings.SplitN(source, `{{define "`+name+`"}}`, 2)
+		if len(s) != 2 {
+			panic("template missing: " + name)
+		}
+		return strings.SplitN(s[1], "{{end}}", 2)[0]
 	}
-	return strings.SplitN(s[1], "{{end}}", 2)[0]
+	t := template.Must(template.New(name).Parse(extract(name) + `{{define "icon-download"}}` + extract("icon-download") + "{{end}}"))
+	var out strings.Builder
+	check(t.Execute(&out, web.Language("")))
+	return out.String()
 }
 func Start(route func(Request) Response) *Browser {
 	binary := os.Getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH")

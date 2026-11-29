@@ -15,7 +15,7 @@ import (
 )
 
 func pageHTML() string {
-	return `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/static/pico.min.css"><link rel="stylesheet" href="/static/app.css"><script defer src="/static/cast-controller.js"></script><script defer src="/static/cast.js"></script></head><body><main id="main"><p>Home</p></main>` + browser.Template("cast-controller") + `</body></html>`
+	return `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/static/pico.min.css"><link rel="stylesheet" href="/static/app.css"><script defer src="/static/messages.js"></script><script defer src="/static/cast-controller.js"></script><script defer src="/static/cast.js"></script></head><body><main id="main"><p>Home</p></main>` + browser.Template("cast-controller") + `</body></html>`
 }
 func main() {
 	browser.Main(func() {

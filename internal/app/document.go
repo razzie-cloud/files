@@ -16,6 +16,7 @@ import (
 
 	"github.com/razzie-cloud/files/internal/storage"
 	"github.com/razzie-cloud/files/internal/store"
+	"github.com/razzie-cloud/files/internal/web"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
@@ -27,6 +28,7 @@ import (
 const maxDocumentBytes = 2 << 20
 
 type documentView struct {
+	web.Language
 	Name, Text, Message string
 	HTML                template.HTML
 }
@@ -38,10 +40,11 @@ func (s *Server) serveDocument(w http.ResponseWriter, r *http.Request, fs storag
 	// No scripts, forms, embedded resources, or navigation of the parent page.
 	// Only our local stylesheets may load. External links require an explicit click.
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'; sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; frame-ancestors 'self'")
-	v := documentView{Name: path.Base(key)}
+	v := documentView{Language: requestLanguage(r), Name: path.Base(key)}
 	respond := func(status int, message string) {
-		v.Message = message
+		v.Message = v.T(message)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		languageHeaders(w, r)
 		w.WriteHeader(status)
 		if r.Method != http.MethodHead {
 			_ = s.templates.ExecuteTemplate(w, "document-preview", v)

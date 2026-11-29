@@ -41,7 +41,7 @@ func shareExpiration(value string, now time.Time) (*time.Time, error) {
 	}
 	minutes, err := strconv.ParseInt(value, 10, 64)
 	if err != nil || minutes < 1 || minutes > int64((1<<63-1)/time.Minute) {
-		return nil, errors.New("Enter a positive whole number of minutes, or leave expiration blank.")
+		return nil, invalidInput("Enter a positive whole number of minutes, or leave expiration blank.")
 	}
 	expires := now.Add(time.Duration(minutes) * time.Minute)
 	return &expires, nil
@@ -50,7 +50,7 @@ func shareExpiration(value string, now time.Time) (*time.Time, error) {
 // shareList reads only owner-scoped metadata; no S3 connection is needed.
 func (s *Server) shareList(w http.ResponseWriter, r *http.Request) {
 	if s.Config.ShareOrigin == "" {
-		http.NotFound(w, r)
+		localizedHTTPError(w, r, "404 page not found", 404)
 		return
 	}
 	owner := user(r).ID
@@ -73,7 +73,7 @@ func (s *Server) shareList(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) shareForm(w http.ResponseWriter, r *http.Request) {
 	if s.Config.ShareOrigin == "" {
-		http.NotFound(w, r)
+		localizedHTTPError(w, r, "404 page not found", 404)
 		return
 	}
 	d, err := s.Repo.Directory(r.Context(), user(r).ID, r.PathValue("id"))
@@ -95,7 +95,7 @@ func (s *Server) shareForm(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 	if s.Config.ShareOrigin == "" {
-		http.NotFound(w, r)
+		localizedHTTPError(w, r, "404 page not found", 404)
 		return
 	}
 	expires, err := shareExpiration(r.FormValue("expires_in_minutes"), time.Now())
@@ -116,7 +116,7 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 	}
 	kind := r.FormValue("kind")
 	if kind != "directory" && kind != "file" {
-		s.fail(w, r, errors.New("Select a file or directory."), 422)
+		s.fail(w, r, invalidInput("Select a file or directory."), 422)
 		return
 	}
 	v := store.Share{Owner: d.Owner, DirectoryID: d.ID, Path: key, IsDirectory: kind == "directory", ExpiresAt: expires}
@@ -139,7 +139,7 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 
 	password := r.FormValue("password")
 	if len(password) > 72 {
-		s.fail(w, r, errors.New("Use a password of at most 72 bytes."), 422)
+		s.fail(w, r, invalidInput("Use a password of at most 72 bytes."), 422)
 		return
 	}
 	if password != "" {
@@ -147,7 +147,7 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 		case s.passwordSlots <- struct{}{}:
 			defer func() { <-s.passwordSlots }()
 		default:
-			s.fail(w, r, errors.New("Password checks are busy. Try again shortly."), 429)
+			s.fail(w, r, invalidInput("Password checks are busy. Try again shortly."), 429)
 			return
 		}
 		hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
@@ -167,7 +167,7 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) removeShare(w http.ResponseWriter, r *http.Request) {
 	if s.Config.ShareOrigin == "" {
-		http.NotFound(w, r)
+		localizedHTTPError(w, r, "404 page not found", 404)
 		return
 	}
 	d, err := s.Repo.Directory(r.Context(), user(r).ID, r.PathValue("id"))
@@ -207,12 +207,12 @@ func (s *Server) publicHandler() http.Handler {
 		// Neither proxy identity headers nor admin routes have meaning here.
 		if r.Method == http.MethodPost {
 			if len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != s.Config.ShareOrigin {
-				http.Error(w, "Invalid request origin", 403)
+				localizedHTTPError(w, r, "Invalid request origin", 403)
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, 4096)
 			if err := r.ParseForm(); err != nil {
-				http.Error(w, "Invalid form", 422)
+				localizedHTTPError(w, r, "Invalid form", 422)
 				return
 			}
 		}
@@ -273,7 +273,7 @@ func sharedPath(v store.Share, relative string) (string, error) {
 func (s *Server) publicShare(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("share")
 	if !store.ValidShareID(id) {
-		http.NotFound(w, r)
+		localizedHTTPError(w, r, "404 page not found", 404)
 		return
 	}
 	snapshot, err := s.shares.get(r.Context(), id, s.loadShare)
@@ -295,21 +295,21 @@ func (s *Server) publicShare(w http.ResponseWriter, r *http.Request) {
 		}
 		if !s.passwordRate.Allow() {
 			w.Header().Set("Retry-After", "1")
-			http.Error(w, "Try again shortly", 429)
+			localizedHTTPError(w, r, "Try again shortly", 429)
 			return
 		}
 		select {
 		case s.passwordSlots <- struct{}{}:
 			defer func() { <-s.passwordSlots }()
 		default:
-			http.Error(w, "Try again shortly", 429)
+			localizedHTTPError(w, r, "Try again shortly", 429)
 			return
 		}
 		password := r.PostForm.Get("password")
 		if len(password) > 72 || bcrypt.CompareHashAndPassword([]byte(v.PasswordHash), []byte(password)) != nil {
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			htmlHeaders(w, r)
 			w.WriteHeader(http.StatusForbidden)
-			s.render(w, r, view{Page: "share-password", ShareURL: base, Message: "Incorrect password."})
+			s.renderView(w, r, view{Page: "share-password", ShareURL: base, Message: requestLanguage(r).T("Incorrect password.")})
 			return
 		}
 		now := time.Now()
@@ -413,9 +413,9 @@ func (s *Server) publicShare(w http.ResponseWriter, r *http.Request) {
 	// unlocked password share must not advertise its contents to crawlers.
 	if v.PasswordHash == "" {
 		preview := &sharePreview{Title: name, URL: s.Config.ShareOrigin + base,
-			Description: "File shared with you via Razzie Cloud Files."}
+			Description: requestLanguage(r).T("File shared with you via Razzie Cloud Files.")}
 		if v.IsDirectory {
-			preview.Description = "Folder shared with you via Razzie Cloud Files."
+			preview.Description = requestLanguage(r).T("Folder shared with you via Razzie Cloud Files.")
 			if relative != "" {
 				preview.Title = path.Base(relative)
 				preview.URL += "?path=" + url.QueryEscape(relative)

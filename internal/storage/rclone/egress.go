@@ -40,13 +40,19 @@ func NewPolicy(exceptions string, allowHTTP bool) (*Policy, error) {
 	}
 	return p, nil
 }
+
+var (
+	ErrInvalidEndpoint = errors.New("use an http(s) S3 endpoint without credentials, query, or path")
+	ErrEndpointHTTP    = errors.New("HTTP requires an explicit operator endpoint exception")
+)
+
 func (p *Policy) Endpoint(raw string) error {
 	u, e := url.Parse(raw)
 	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") || (u.Scheme != "https" && u.Scheme != "http") {
-		return errors.New("use an http(s) S3 endpoint without credentials, query, or path")
+		return ErrInvalidEndpoint
 	}
 	if u.Scheme == "http" && (!p.AllowHTTP || !p.Private[address(u)]) {
-		return errors.New("HTTP requires an explicit operator endpoint exception")
+		return ErrEndpointHTTP
 	}
 	return nil
 }

@@ -27,7 +27,7 @@
 .recipient-table .size-cell { color: var(--pico-muted-color); white-space: nowrap; }
 .recipient-table .file-actions { justify-content: flex-end; min-width: 0; align-items: center; }
 .recipient-table .name-cell:focus-visible { outline: 2px solid var(--pico-primary); outline-offset: 3px; }
-.public-workspace nav[aria-label="breadcrumb"] { margin: 0 0 1.1rem; }
+.public-workspace nav[data-breadcrumb] { margin: 0 0 1.1rem; }
 @media(max-width:760px) {
   .public-topbar .brand-group { flex-direction: row; align-items: center; flex-wrap: wrap; flex-shrink: 1; gap: .4rem; }
   .public-topbar .brand { font-size: 1rem; gap: .4rem; }

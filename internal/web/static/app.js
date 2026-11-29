@@ -82,7 +82,7 @@ function showPreview(dialog, index) {
   dialog.querySelector("[data-preview-tab]").href = link.href;
   dialog.querySelector("[data-preview-previous]").disabled = index === 0;
   dialog.querySelector("[data-preview-next]").disabled = index === previewLinks.length - 1;
-  dialog.querySelector("[data-preview-position]").textContent = `${index + 1} of ${previewLinks.length}`;
+  dialog.querySelector("[data-preview-position]").textContent = filesText("{position} of {total}", {position: index + 1, total: previewLinks.length});
   const media = dialog.querySelector(`[data-preview-${link.dataset.preview}]`);
   if (media.tagName === "IMG") media.alt = link.dataset.name;
   if (media.tagName === "IFRAME") media.title = link.dataset.name;

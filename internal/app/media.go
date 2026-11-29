@@ -3,6 +3,8 @@ package app
 import (
 	"path"
 	"strings"
+
+	"github.com/razzie-cloud/files/internal/web"
 )
 
 // Keep preview types deterministic across hosts and never serve arbitrary HTML
@@ -91,21 +93,25 @@ func mediaKind(name string) string {
 	return t
 }
 
-func fileLabel(name string) string {
+func fileLabel(locale web.Language, name string) string {
 	ext := strings.ToUpper(strings.TrimPrefix(path.Ext(name), "."))
 	switch mediaKind(name) {
-	case "image", "audio", "video":
-		return ext + " " + mediaKind(name)
+	case "image":
+		return locale.T("%s image", ext)
+	case "audio":
+		return locale.T("%s audio", ext)
+	case "video":
+		return locale.T("%s video", ext)
 	case "pdf":
-		return "PDF document"
+		return locale.T("PDF document")
 	case "document":
 		if mediaType(name) == "text/markdown" {
-			return "Markdown document"
+			return locale.T("Markdown document")
 		}
-		return "Text document"
+		return locale.T("Text document")
 	}
 	if ext != "" {
-		return ext + " file"
+		return locale.T("%s file", ext)
 	}
-	return "File"
+	return locale.T("File")
 }

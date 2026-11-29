@@ -54,13 +54,13 @@
     scope.querySelector('[data-create-parent]').value = destination;
     const current = destination === scope.dataset.sourceParent;
     scope.querySelector('#file-move-submit').disabled = current;
-    scope.querySelector('[data-move-hint]').textContent = current ? 'This file is already in this folder.' : 'The file will keep its name.';
+    scope.querySelector('[data-move-hint]').textContent = current ? filesText('This file is already in this folder.') : filesText('The file will keep its name.');
   }
   function load(details) {
     const children = details.querySelector(':scope > [data-folder-children]');
     if (children.dataset.loaded || children.dataset.loading) return;
     children.dataset.loading = 'true';
-    children.textContent = 'Loading folders…';
+    children.textContent = filesText('Loading folders…');
     htmx.ajax('GET', details.dataset.foldersUrl, {target: children, swap:'innerHTML', source: details});
   }
   function initialize() {
@@ -85,7 +85,7 @@
     if (!children?.matches('[data-folder-children]')) return;
     delete children.dataset.loading;
     if (event.detail.xhr.status >= 200 && event.detail.xhr.status < 300) children.dataset.loaded = 'true';
-    else { children.textContent = 'Could not load folders. Collapse and expand this folder to retry.'; }
+    else { children.textContent = filesText('Could not load folders. Collapse and expand this folder to retry.'); }
   });
   document.addEventListener('htmx:afterSwap', event => {
     const target = event.detail.target;
@@ -94,7 +94,7 @@
       // HTMX's normal settle phase otherwise runs shortly after afterSwap.
       htmx.process(content);
       const scope = action();
-      document.getElementById('file-action-title').textContent = scope?.dataset.fileAction === 'move' ? 'Move file' : scope ? 'Rename file' : 'File action';
+      document.getElementById('file-action-title').textContent = scope?.dataset.fileAction === 'move' ? filesText('Move file') : scope ? filesText('Rename file') : filesText('File action');
       document.getElementById('file-action-description').textContent = scope?.dataset.name || '';
       if (!dialog.open) dialog.showModal();
       const name = content.querySelector('#file-rename-input');
@@ -120,7 +120,7 @@
         list.append(node); children.dataset.loaded = 'true'; details.open = true;
         const empty = node.querySelector('[data-folder-children]');
         empty.dataset.loaded = 'true';
-        const message = document.createElement('p'); message.className = 'empty-tree'; message.textContent = 'No subfolders'; empty.append(message);
+        const message = document.createElement('p'); message.className = 'empty-tree'; message.textContent = filesText('No subfolders'); empty.append(message);
         node.querySelector('input').checked = true;
         htmx.process(node);
         scope.querySelector('#move-create-folder').open = false;
@@ -153,11 +153,11 @@
     form.setAttribute('hx-target', '#file-action-feedback');
     form.setAttribute('data-file-action-form', '');
     const footer = document.createElement('div'); footer.className = 'file-form-actions';
-    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'secondary outline'; cancel.dataset.closeFileAction = ''; cancel.textContent = 'Cancel';
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'secondary outline'; cancel.dataset.closeFileAction = ''; cancel.textContent = filesText('Cancel');
     footer.append(cancel, form.querySelector('button')); form.append(footer);
     const feedback = document.createElement('div'); feedback.id = 'file-action-feedback'; feedback.tabIndex = -1; feedback.setAttribute('aria-live','polite');
     content.replaceChildren(feedback, form); htmx.process(form);
-    document.getElementById('file-action-title').textContent = summary.getAttribute('aria-label') + '?';
+    document.getElementById('file-action-title').textContent = summary.dataset.deleteTitle;
     document.getElementById('file-action-description').textContent = summary.dataset.name;
     dialog.showModal(); form.querySelector('input[type=checkbox]').focus();
   });
@@ -166,7 +166,7 @@
     if (event.detail.target === content) return;
     if (!event.detail.elt.closest('[data-file-action-form]') && !event.detail.elt.matches('[data-folders-url]')) return;
     const feedback = document.getElementById(event.detail.target.id === 'folder-create-feedback' ? 'folder-create-feedback' : 'file-action-feedback');
-    if (feedback) { feedback.textContent = 'The request could not be completed. Your entries are still here; check your connection and retry.'; feedback.focus(); }
+    if (feedback) { feedback.textContent = filesText('The request could not be completed. Your entries are still here; check your connection and retry.'); feedback.focus(); }
   });
   document.addEventListener('DOMContentLoaded', initialize);
 })();

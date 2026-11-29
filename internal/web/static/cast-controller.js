@@ -2,11 +2,12 @@
 // Dependency-injected state machine, shared by the browser and fake-SDK tests.
 // Capability URLs stay only in these document-local objects.
 class FilesCastController {
-  constructor(adapter, api, clock, changed) {
+  constructor(adapter, api, clock, changed, translate) {
     this.adapter = adapter;
     this.api = api;
     this.clock = clock;
     this.changed = changed;
+    this.translate = translate;
     this.operation = null;
     this.generation = 0;
     this.flight = null;
@@ -14,7 +15,7 @@ class FilesCastController {
     this.hidden = false;
   }
   current(op) { return this.operation === op && op.generation === this.generation; }
-  report(message) { this.message = message; this.changed(this); }
+  report(message, values) { this.message = this.translate(message, values); this.changed(this); }
   clear(op) { if (op?.timer != null) this.clock.clearTimeout(op.timer); if (op) op.timer = null; }
   cleanup(op) {
     if (!op?.data?.cleanup || op.cleaned) return;
@@ -24,7 +25,7 @@ class FilesCastController {
       if (!this.operation) this.report("Stopped. Temporary share cleanup failed; revoke it in Sharing or let it expire.");
     });
   }
-  stop(message = "Casting stopped.") {
+  stop(message = "Casting stopped.", values) {
     const op = this.operation;
     this.clear(op);
     this.operation = null;
@@ -36,7 +37,7 @@ class FilesCastController {
       if (op.session || op.attempted.size) this.retired.add(op);
     }
     this.stopRetired();
-    this.report(message);
+    this.report(message, values);
   }
   stopRetired() {
     // Retain ownership until a replacement succeeds. Wait for any LOAD and
@@ -118,20 +119,22 @@ class FilesCastController {
       op.loaded = true;
       if (op.desired === position) {
         op.desired = null;
-        this.report(op.data.mode === "video" ? `Casting ${entry.name}.` : `${entry.name} · ${position + 1} of ${op.order.length}${op.playing ? "" : " · Paused"}`);
+        const message = op.data.mode === "video" ? "Casting {name}." :
+          (op.playing ? "{name} · {position} of {total}" : "{name} · {position} of {total} · Paused");
+        this.report(message, { name: entry.name, position: position + 1, total: op.order.length });
         this.arm(op, op.data.mode === "slideshow" && op.playing ? op.interval : Infinity);
       }
     } catch (error) {
       if (!this.current(op) || connection !== op.connection) return;
       failed = true;
       if (!op.loaded || error?.authorization) {
-        this.stop(error?.authorization ? "Playback access expired, was revoked, or the source disappeared. Start again to continue." : `Unable to cast ${entry.name}. Check device format support and try again.`);
+        this.stop(error?.authorization ? "Playback access expired, was revoked, or the source disappeared. Start again to continue." : "Unable to cast {name}. Check device format support and try again.", {name: entry.name});
       } else {
         // Leave manual retry/skip available without cycling through failures.
         op.playing = false;
         op.failed = position;
         if (op.desired === position) op.desired = null;
-        this.report(`Unable to cast ${entry.name}. Retry or choose another picture.`);
+        this.report("Unable to cast {name}. Retry or choose another picture.", {name: entry.name});
         this.arm(op, Infinity);
       }
     } finally {

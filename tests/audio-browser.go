@@ -45,7 +45,7 @@ func pageHTML(public bool) string {
 	for _, v := range [][2]string{{"tone.wav", "audio"}, {"broken.mp3", "audio"}, {"photo.svg", "image"}} {
 		links += fmt.Sprintf(`<a href="%s/download?path=%s&amp;inline=1" data-preview="%s" data-name="%s">Open %s</a> `, base, v[0], v[1], v[0], v[0])
 	}
-	return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/pico.min.css"><link rel="stylesheet" href="/static/app.css"><script defer src="/static/htmx.min.js"></script><script defer src="/static/app.js"></script></head><body><main id="main">` + links + browser.Template("media-dialog") + `</main></body></html>`
+	return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/pico.min.css"><link rel="stylesheet" href="/static/app.css"><script defer src="/static/messages.js"></script><script defer src="/static/htmx.min.js"></script><script defer src="/static/app.js"></script></head><body><main id="main">` + links + browser.Template("media-dialog") + `</main></body></html>`
 }
 func main() {
 	browser.Main(func() {

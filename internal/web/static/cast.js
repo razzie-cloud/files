@@ -84,22 +84,22 @@
     panel.querySelector("[data-cast-toggle]").hidden = !op?.data;
     photos.hidden = op?.data?.mode !== "slideshow";
     videos.hidden = op?.data?.mode !== "video";
-    panel.querySelector("[data-cast-toggle]").textContent = op?.data?.mode === "slideshow" ? (op.playing ? "Pause" : "Resume") : (player?.isPaused ? "Play" : "Pause");
-    panel.querySelector("[data-cast-expiry]").textContent = op?.data ? `Access expires ${new Date(op.data.expires).toLocaleString()}.` : "";
+    panel.querySelector("[data-cast-toggle]").textContent = op?.data?.mode === "slideshow" ? (op.playing ? filesText("Pause") : filesText("Resume")) : (player?.isPaused ? filesText("Play") : filesText("Pause"));
+    panel.querySelector("[data-cast-expiry]").textContent = op?.data ? filesText("Access expires {date}.", {date: new Date(op.data.expires).toLocaleString(document.documentElement.lang || undefined)}) : "";
     panel.querySelector("[data-cast-interval]").value = op?.interval / 1000 || 10;
     panel.querySelector("[data-cast-shuffle]").checked = !!op?.shuffled;
     panel.querySelector("[data-cast-loop]").checked = !!op?.loop;
-  });
+  }, filesText);
   window.filesCast = controller;
   function remoteState() {
     const op = controller.operation;
     if (op?.loaded && player.isConnected === false && !op.disconnected) { controller.disconnect(); return; }
     if (!op?.data || op.data.mode !== "video" || !owns(op)) return;
-    panel.querySelector("[data-cast-toggle]").textContent = player.isPaused ? "Play" : "Pause";
+    panel.querySelector("[data-cast-toggle]").textContent = player.isPaused ? filesText("Play") : filesText("Pause");
     const seek = panel.querySelector("[data-cast-seek]");
     seek.disabled = !player.canSeek || !player.duration;
     seek.value = player.duration ? 100 * player.currentTime / player.duration : 0;
-    panel.querySelector("[data-cast-time]").textContent = `${Math.floor(player.currentTime || 0)} / ${Math.floor(player.duration || 0)} seconds`;
+    panel.querySelector("[data-cast-time]").textContent = filesText("{position} / {total} seconds", {position: Math.floor(player.currentTime || 0), total: Math.floor(player.duration || 0)});
     panel.querySelector("[data-cast-volume]").value = player.volumeLevel;
     if (op.loaded && !controller.flight && player.playerState === chrome.cast.media.PlayerState.IDLE && player.isMediaLoaded === false) {
       controller.stop("Video ended or was stopped on the receiver.");
@@ -110,7 +110,7 @@
     const available = !!context && !ending && context.getCastState() !== cast.framework.CastState.NO_DEVICES_AVAILABLE;
     document.querySelectorAll("[data-cast]").forEach(button => {
       button.disabled = !available;
-      button.title = ending ? "Disconnecting the Cast session…" : (available ? "Cast to the connected receiver or choose a device" : "Requires HTTPS, supported Chrome, and a reachable Cast device");
+      button.title = ending ? filesText("Disconnecting the Cast session…") : (available ? filesText("Cast to the connected receiver or choose a device") : filesText("Requires HTTPS, supported Chrome, and a reachable Cast device"));
     });
   }
   window.__onGCastApiAvailable = available => {

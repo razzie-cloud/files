@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const Controller = require('../internal/web/static/cast-controller.js');
+const filesText = require('../internal/web/static/messages.js');
 const deferred = () => { let resolve, reject; const promise = new Promise((yes,no) => { resolve=yes; reject=no; }); return {promise,resolve,reject}; };
 const flush = async () => { for(let i=0;i<20;i++) await Promise.resolve(); };
 function fixture() {
@@ -11,7 +12,7 @@ function fixture() {
   const clock={now:()=>now,setTimeout:(fn,delay)=>{const id=++sequence;timers.set(id,{fn,at:now+delay});return id;},clearTimeout:id=>timers.delete(id)};
   const adapter={pick:()=>picker.promise,load:(op,entry)=>{const d=deferred();loads.push({op,entry,...d});active++;maxActive=Math.max(maxActive,active);return d.promise.finally(()=>active--);},stop:async op=>stopped.push(op),toggle:()=>{},reconnect:()=>true};
   const api={create:async()=>{creates++;return structuredClone(data);},remove:async id=>removed.push(id)};
-  const c=new Controller(adapter,api,clock,()=>{});
+  const c=new Controller(adapter,api,clock,()=>{},filesText);
   return {c,adapter,api,clock,data,picker,timers,loads,removed,stopped,get creates(){return creates;},get maxActive(){return maxActive;},
     async begin(){const p=c.start({});picker.resolve({});await p;await flush();},
     async tick(ms){now+=ms;for(const [id,t] of [...timers])if(t.at<=now){timers.delete(id);t.fn();}await flush();}};

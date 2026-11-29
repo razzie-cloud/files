@@ -47,6 +47,7 @@ type Server struct {
 type userKey struct{}
 type crumb struct{ Name, URL string }
 type view struct {
+	web.Language
 	AccountURL                                  string
 	LandingOrigin                               string
 	Page, Message, Path, Parent, Next, Previous string
@@ -82,17 +83,12 @@ func (v view) EntrySummary() string {
 			folders++
 		}
 	}
-	count := func(n int, label string) string {
-		if n != 1 {
-			label += "s"
-		}
-		return strconv.Itoa(n) + " " + label
-	}
-	summary := count(folders, "folder") + " · " + count(len(v.Entries)-folders, "file")
+	folderCount := v.Count(folders, "%d folder", "%d folders")
+	fileCount := v.Count(len(v.Entries)-folders, "%d file", "%d files")
 	if v.Previous != "" || v.Next != "" {
-		summary += " on this page"
+		return v.T("%s · %s on this page", folderCount, fileCount)
 	}
-	return summary
+	return folderCount + " · " + fileCount
 }
 
 func New(cfg config.Config, repo store.Repository, secretStore *secrets.Store, factory storage.Factory, policy *rclonestorage.Policy) (*Server, error) {
@@ -121,7 +117,7 @@ func New(cfg config.Config, repo store.Repository, secretStore *secrets.Store, f
 func (s *Server) StartHealthChecks(ctx context.Context) func() {
 	return s.health.Start(ctx)
 }
-func size(n int64) string {
+func size(locale web.Language, n int64) string {
 	if n < 0 {
 		return "—"
 	}
@@ -130,7 +126,11 @@ func size(n int64) string {
 		s string
 	}{{1 << 30, "GiB"}, {1 << 20, "MiB"}, {1 << 10, "KiB"}} {
 		if n >= unit.n {
-			return strconv.FormatFloat(float64(n)/float64(unit.n), 'f', 1, 64) + " " + unit.s
+			value := strconv.FormatFloat(float64(n)/float64(unit.n), 'f', 1, 64)
+			if locale == web.Hungarian {
+				value = strings.Replace(value, ".", ",", 1)
+			}
+			return value + " " + unit.s
 		}
 	}
 	return strconv.FormatInt(n, 10) + " B"
@@ -177,6 +177,7 @@ func (s *Server) Handler() http.Handler {
 		if s.health.Handle(w, r) {
 			return
 		}
+		r = withLanguage(r)
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -193,16 +194,16 @@ func (s *Server) Handler() http.Handler {
 		}
 		// The management origin cannot serve public capabilities.
 		if strings.HasPrefix(r.URL.Path, "/s/") {
-			http.NotFound(w, r)
+			localizedHTTPError(w, r, "404 page not found", 404)
 			return
 		}
 		if err := s.identityVerifier.Verify(r, false); err != nil {
-			http.Error(w, "Verified gateway identity required", 401)
+			localizedHTTPError(w, r, "Verified gateway identity required", 401)
 			return
 		}
 		user, e := identity.FromRequest(r)
 		if e != nil {
-			http.Error(w, "Verified proxy identity required", 401)
+			localizedHTTPError(w, r, "Verified proxy identity required", 401)
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), userKey{}, user))
@@ -210,13 +211,13 @@ func (s *Server) Handler() http.Handler {
 		logging.Fields(r.Context(), "owner_user_id", user.ID)
 		if r.Method == "POST" {
 			if len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != s.Config.Origin {
-				http.Error(w, "Invalid request origin", 403)
+				localizedHTTPError(w, r, "Invalid request origin", 403)
 				return
 			}
 			if !strings.HasSuffix(r.URL.Path, "/upload") {
 				r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 				if e := r.ParseForm(); e != nil {
-					s.fail(w, r, errors.New("invalid form"), 422)
+					s.fail(w, r, invalidInput("invalid form"), 422)
 					return
 				}
 			}
@@ -236,6 +237,12 @@ func user(r *http.Request) identity.User {
 	return u
 }
 func (s *Server) render(w http.ResponseWriter, r *http.Request, v view) {
+	htmlHeaders(w, r)
+	s.renderView(w, r, v)
+}
+
+func (s *Server) renderView(w http.ResponseWriter, r *http.Request, v view) {
+	v.Language = requestLanguage(r)
 	v.LandingOrigin = s.Config.LandingOrigin
 	if v.LandingOrigin == "" {
 		v.LandingOrigin = "https://razzie.cloud"
@@ -248,7 +255,6 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, v view) {
 	v.Now = time.Now()
 	v.ShareEnabled = s.Config.ShareOrigin != ""
 	v.Public = v.ShareEnabled && sameHost(r.Host, s.Config.ShareOrigin)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	name := "page"
 	if r.Header.Get("HX-Request") == "true" {
 		name = "content"
@@ -269,7 +275,10 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, e error, status in
 	s.failView(w, r, e, status, view{})
 }
 func (s *Server) failView(w http.ResponseWriter, r *http.Request, e error, status int, v view) {
+	locale := requestLanguage(r)
 	message := "Request failed. Check the connection and directory settings and try again."
+	var args []any
+	var input inputError
 	switch {
 	case errors.Is(e, store.ErrNotFound), errors.Is(e, storage.ErrNotFound):
 		status = 404
@@ -300,11 +309,16 @@ func (s *Server) failView(w http.ResponseWriter, r *http.Request, e error, statu
 	case errors.Is(e, context.DeadlineExceeded):
 		status = 504
 		message = "Storage request timed out."
-	default:
-		if status == 422 || status == 403 || status == 429 {
-			message = e.Error()
-		}
+	case errors.Is(e, errReadOnly):
+		message = errReadOnly.Error()
+	case errors.Is(e, rclonestorage.ErrInvalidEndpoint):
+		message = rclonestorage.ErrInvalidEndpoint.Error()
+	case errors.Is(e, rclonestorage.ErrEndpointHTTP):
+		message = rclonestorage.ErrEndpointHTTP.Error()
+	case errors.As(e, &input):
+		message, args = input.message, input.args
 	}
+	message = locale.T(message, args...)
 	if status >= 500 {
 		operation := "application"
 		if status == 502 || status == 504 {
@@ -314,7 +328,7 @@ func (s *Server) failView(w http.ResponseWriter, r *http.Request, e error, statu
 	} else if errors.Is(e, storage.ErrCrypto) {
 		logging.FailKind(r.Context(), slog.LevelWarn, "storage", "crypto")
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	htmlHeaders(w, r)
 	if r.Header.Get("HX-Request") == "true" {
 		switch r.Header.Get("HX-Target") {
 		case "file-action-feedback", "folder-create-feedback", "file-action-dialog-content":
@@ -341,7 +355,7 @@ func (s *Server) failView(w http.ResponseWriter, r *http.Request, e error, statu
 	}
 	w.WriteHeader(status)
 	v.Page, v.Message = "error", message
-	s.render(w, r, v)
+	s.renderView(w, r, v)
 }
 func (s *Server) done(w http.ResponseWriter, r *http.Request, destination string) {
 	if r.Header.Get("HX-Request") == "true" {
@@ -446,7 +460,7 @@ func (s *Server) saveConnection(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if checked(r, "user_id_prefix") && !c.Shared {
-		s.fail(w, r, errors.New("User ID prefixes require a shared connection."), 422)
+		s.fail(w, r, invalidInput("User ID prefixes require a shared connection."), 422)
 		return
 	}
 	if c.InUse && c.UserIDPrefix != checked(r, "user_id_prefix") {
@@ -462,11 +476,11 @@ func (s *Server) saveConnection(w http.ResponseWriter, r *http.Request) {
 	c.PathStyle = checked(r, "path_style")
 	c.AccessMode = r.FormValue("access_mode")
 	if c.Bucket != "" && !rclonestorage.ValidateBucket(c.Bucket) {
-		s.fail(w, r, errors.New("Enter a valid fixed S3 bucket name, or leave it blank."), 422)
+		s.fail(w, r, invalidInput("Enter a valid fixed S3 bucket name, or leave it blank."), 422)
 		return
 	}
 	if !validName(c.Name) || (c.Provider != "AWS" && c.Provider != "Other" && c.Provider != "Backblaze") || (c.AccessMode != "read_only" && c.AccessMode != "writable") || len(c.Region) > 100 {
-		s.fail(w, r, errors.New("Enter a name, provider, region, and access mode."), 422)
+		s.fail(w, r, invalidInput("Enter a name, provider, region, and access mode."), 422)
 		return
 	}
 	if c.Endpoint != "" {
@@ -475,7 +489,7 @@ func (s *Server) saveConnection(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else if c.Provider != "AWS" {
-		s.fail(w, r, errors.New("An S3 endpoint is required for this provider."), 422)
+		s.fail(w, r, invalidInput("An S3 endpoint is required for this provider."), 422)
 		return
 	}
 	if v := r.FormValue("access_key"); v != "" {
@@ -491,7 +505,7 @@ func (s *Server) saveConnection(w http.ResponseWriter, r *http.Request) {
 		credentials.SessionToken = ""
 	}
 	if credentials.AccessKey == "" || credentials.SecretKey == "" {
-		s.fail(w, r, errors.New("Access key and secret key are required."), 422)
+		s.fail(w, r, invalidInput("Access key and secret key are required."), 422)
 		return
 	}
 	ref, e := s.Secrets.Put(r.Context(), c.Owner, credentials)
@@ -575,7 +589,7 @@ func (s *Server) saveDirectory(w http.ResponseWriter, r *http.Request) {
 		d.Name = r.FormValue("name")
 		d.ReadOnly = checked(r, "read_only")
 		if !validName(d.Name) {
-			s.fail(w, r, errors.New("Enter a directory name."), 422)
+			s.fail(w, r, invalidInput("Enter a directory name."), 422)
 			return
 		}
 		if e = s.Repo.SaveDirectory(r.Context(), &d); e != nil {
@@ -589,7 +603,7 @@ func (s *Server) saveDirectory(w http.ResponseWriter, r *http.Request) {
 	}
 	d := store.Directory{Owner: owner, ConnectionID: r.FormValue("connection_id"), Name: r.FormValue("name"), Bucket: r.FormValue("bucket"), Prefix: strings.TrimSuffix(r.FormValue("prefix"), "/"), ReadOnly: checked(r, "read_only"), EncryptionMode: r.FormValue("encryption_mode"), FilenameEncryption: r.FormValue("filename_encryption"), DirectoryEncryption: checked(r, "directory_encryption"), FilenameEncoding: r.FormValue("filename_encoding"), Suffix: r.FormValue("suffix")}
 	if !validName(d.Name) {
-		s.fail(w, r, errors.New("Enter a directory name and valid S3 bucket name."), 422)
+		s.fail(w, r, invalidInput("Enter a directory name and valid S3 bucket name."), 422)
 		return
 	}
 	if _, e := storage.Path(d.Prefix, true); e != nil {
@@ -607,7 +621,7 @@ func (s *Server) saveDirectory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !rclonestorage.ValidateBucket(d.Bucket) {
-		s.fail(w, r, errors.New("Enter a valid S3 bucket name."), 422)
+		s.fail(w, r, invalidInput("Enter a valid S3 bucket name."), 422)
 		return
 	}
 	d.ConnectionRevision = c.Revision
@@ -616,7 +630,7 @@ func (s *Server) saveDirectory(w http.ResponseWriter, r *http.Request) {
 		keys.Password = r.FormValue("crypt_password")
 		keys.Password2 = r.FormValue("crypt_password2")
 		if keys.Password == "" || (d.FilenameEncryption != "standard" && d.FilenameEncryption != "off") || (d.FilenameEncoding != "base32" && d.FilenameEncoding != "base64" && d.FilenameEncoding != "base32768") || !strings.HasPrefix(d.Suffix, ".") || strings.ContainsAny(d.Suffix, "/\\") || len(d.Suffix) > 20 {
-			s.fail(w, r, errors.New("Enter a crypt password and valid crypt options."), 422)
+			s.fail(w, r, invalidInput("Enter a crypt password and valid crypt options."), 422)
 			return
 		}
 		credentials, e := s.Secrets.Get(r.Context(), c.Owner, c.SecretRef)
@@ -637,13 +651,13 @@ func (s *Server) saveDirectory(w http.ResponseWriter, r *http.Request) {
 		}
 		if checked(r, "new_crypt_prefix") {
 			if len(entries) > 0 {
-				s.fail(w, r, errors.New("The crypt prefix contains data. Attach it using a known encrypted file instead."), 422)
+				s.fail(w, r, invalidInput("The crypt prefix contains data. Attach it using a known encrypted file instead."), 422)
 				return
 			}
 		} else {
 			key, e := storage.Path(r.FormValue("verify_path"), false)
 			if e != nil {
-				s.fail(w, r, errors.New("Enter a known decrypted file path to verify the crypt password, or initialize an empty prefix."), 422)
+				s.fail(w, r, invalidInput("Enter a known decrypted file path to verify the crypt password, or initialize an empty prefix."), 422)
 				return
 			}
 			info, statErr := fs.Stat(r.Context(), key)
@@ -652,7 +666,7 @@ func (s *Server) saveDirectory(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if info.Size < 1 {
-				s.fail(w, r, errors.New("Choose a non-empty encrypted file to verify the password."), 422)
+				s.fail(w, r, invalidInput("Choose a non-empty encrypted file to verify the password."), 422)
 				return
 			}
 			in, e := fs.Open(r.Context(), key, 0, 65535)
@@ -672,7 +686,7 @@ func (s *Server) saveDirectory(w http.ResponseWriter, r *http.Request) {
 		}
 		d.CryptSecretRef = ref
 	} else if d.EncryptionMode != "none" {
-		s.fail(w, r, errors.New("Select plain S3 or rclone crypt."), 422)
+		s.fail(w, r, invalidInput("Select plain S3 or rclone crypt."), 422)
 		return
 	}
 	if e = s.Repo.SaveDirectory(r.Context(), &d); e != nil {
@@ -756,9 +770,9 @@ func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
 	v := view{Page: "browse", Directory: &d, Connection: &c, Path: key, Writable: d.Writable(c), Crumbs: []crumb{{d.Name, "/directories/" + d.ID}}}
 	switch r.URL.Query().Get("file_action") {
 	case "moved":
-		v.Message = "File moved."
+		v.Message = requestLanguage(r).T("File moved.")
 	case "renamed":
-		v.Message = "File renamed."
+		v.Message = requestLanguage(r).T("File renamed.")
 	}
 	parent := ""
 	for _, part := range strings.Split(key, "/") {
@@ -810,7 +824,7 @@ func (s *Server) testConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !rclonestorage.ValidateBucket(d.Bucket) {
-		s.fail(w, r, errors.New("Enter a bucket to test."), 422)
+		s.fail(w, r, invalidInput("Enter a bucket to test."), 422)
 		return
 	}
 	if _, e = storage.Path(d.Prefix, true); e != nil {
@@ -837,7 +851,7 @@ func (s *Server) testConnection(w http.ResponseWriter, r *http.Request) {
 		s.operationError(w, r, e)
 		return
 	}
-	s.render(w, r, view{Page: "message", Message: "Listing succeeded. This does not verify upload or delete permissions."})
+	s.render(w, r, view{Page: "message", Message: requestLanguage(r).T("Listing succeeded. This does not verify upload or delete permissions.")})
 }
 func (s *Server) testDirectory(w http.ResponseWriter, r *http.Request) {
 	_, _, fs, e := s.open(r, false)
@@ -851,7 +865,7 @@ func (s *Server) testDirectory(w http.ResponseWriter, r *http.Request) {
 		s.operationError(w, r, e)
 		return
 	}
-	s.render(w, r, view{Page: "message", Message: "Directory listing succeeded."})
+	s.render(w, r, view{Page: "message", Message: requestLanguage(r).T("Directory listing succeeded.")})
 }
 
 // writeLock rechecks persisted access and revisions after waiting for a lock.
@@ -894,7 +908,7 @@ func (s *Server) mutate(w http.ResponseWriter, r *http.Request) {
 	case s.uploads <- struct{}{}:
 		defer func() { <-s.uploads }()
 	default:
-		s.fail(w, r, errors.New("All write slots are busy. Try again shortly."), 429)
+		s.fail(w, r, invalidInput("All write slots are busy. Try again shortly."), 429)
 		return
 	}
 	if revision(r) != d.Revision {
@@ -917,13 +931,13 @@ func (s *Server) mutate(w http.ResponseWriter, r *http.Request) {
 		e = fs.Mkdir(r.Context(), key)
 	case strings.HasSuffix(r.URL.Path, "/delete-file"):
 		if !checked(r, "confirm") {
-			s.fail(w, r, errors.New("Confirm file deletion."), 422)
+			s.fail(w, r, invalidInput("Confirm file deletion."), 422)
 			return
 		}
 		e = fs.Remove(r.Context(), key, false)
 	case strings.HasSuffix(r.URL.Path, "/rmdir"):
 		if !checked(r, "confirm") {
-			s.fail(w, r, errors.New("Confirm empty-folder removal."), 422)
+			s.fail(w, r, invalidInput("Confirm empty-folder removal."), 422)
 			return
 		}
 		e = fs.Remove(r.Context(), key, true)
@@ -954,7 +968,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	case s.uploads <- struct{}{}:
 		defer func() { <-s.uploads }()
 	default:
-		s.fail(w, r, errors.New("All upload slots are busy. Try again shortly."), 429)
+		s.fail(w, r, invalidInput("All upload slots are busy. Try again shortly."), 429)
 		return
 	}
 	query := r.URL.Query()
@@ -965,7 +979,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, int64(fileLimit)*(s.Config.MaxUploadBytes+(64<<10)))
 	reader, e := r.MultipartReader()
 	if e != nil {
-		s.fail(w, r, errors.New("Expected a multipart upload."), 422)
+		s.fail(w, r, invalidInput("Expected a multipart upload."), 422)
 		return
 	}
 	// Destination and revision are URL form fields, so file-part order never
@@ -996,16 +1010,16 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 			if errors.As(err, &maxBytes) {
 				fail(storage.ErrTooLarge, 413)
 			} else {
-				fail(errors.New("Incomplete or invalid multipart upload. Refresh the directory before retrying."), 422)
+				fail(invalidInput("Incomplete or invalid multipart upload. Refresh the directory before retrying."), 422)
 			}
 			return
 		}
 		if completed == fileLimit {
-			message := "Choose no more than " + strconv.Itoa(fileLimit) + " files per upload."
+			message := invalidInput("Choose no more than %d files per upload.", fileLimit)
 			if fileLimit == 1 {
-				message = "Choose one replacement file."
+				message = invalidInput("Choose one replacement file.")
 			}
-			fail(errors.New(message), 422)
+			fail(message, 422)
 			return
 		}
 		_, parameters, parseErr := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
@@ -1014,7 +1028,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if part.FormName() != "file" || part.FileName() == "" {
-			fail(errors.New("Choose files to upload."), 422)
+			fail(invalidInput("Choose files to upload."), 422)
 			return
 		}
 		key, err := storage.Child(parent, part.FileName())
@@ -1039,7 +1053,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		totalBytes += s.Config.MaxUploadBytes - limited.remaining
 	}
 	if completed == 0 {
-		fail(errors.New("Choose files to upload."), 422)
+		fail(invalidInput("Choose files to upload."), 422)
 		return
 	}
 	logging.For(r.Context()).Debug("Upload completed", "event", "storage.upload_completed", "files", completed, "bytes", totalBytes, "duration_ms", time.Since(start).Milliseconds())
@@ -1112,7 +1126,7 @@ func (s *Server) serveDownload(w http.ResponseWriter, r *http.Request, fs storag
 	if r.URL.Query().Get("inline") == "1" {
 		contentType = mediaType(key)
 		if contentType == "" {
-			http.Error(w, "This file type cannot be previewed.", http.StatusUnsupportedMediaType)
+			localizedHTTPError(w, r, "This file type cannot be previewed.", http.StatusUnsupportedMediaType)
 			return
 		}
 		if contentType == "text/plain" || contentType == "text/markdown" {

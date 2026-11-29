@@ -9,12 +9,14 @@ import (
 
 	"github.com/razzie-cloud/files/internal/storage"
 	"github.com/razzie-cloud/files/internal/store"
+	"github.com/razzie-cloud/files/internal/web"
 )
 
 type fileActionView struct {
 	Kind, Source, Name, Parent, Destination string
 }
 type folderNode struct {
+	web.Language
 	Name, Path, DirectoryID string
 }
 
@@ -76,7 +78,7 @@ func listFolders(r *http.Request, fs storage.FS, parent, directoryID string) ([]
 			return nil, storage.ErrInvalidPath
 		}
 		seen[entry.Path] = true
-		nodes = append(nodes, folderNode{Name: entry.Name, Path: entry.Path, DirectoryID: directoryID})
+		nodes = append(nodes, folderNode{Language: requestLanguage(r), Name: entry.Name, Path: entry.Path, DirectoryID: directoryID})
 	}
 	return nodes, nil
 }
@@ -100,8 +102,8 @@ func (s *Server) folderChildren(w http.ResponseWriter, r *http.Request) {
 		s.operationError(w, r, err)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := s.templates.ExecuteTemplate(w, "folder-children", view{Folders: nodes}); err != nil {
+	htmlHeaders(w, r)
+	if err := s.templates.ExecuteTemplate(w, "folder-children", view{Language: requestLanguage(r), Folders: nodes}); err != nil {
 		s.fail(w, r, err, 500)
 	}
 }
@@ -117,7 +119,7 @@ func (s *Server) moveFile(w http.ResponseWriter, r *http.Request) {
 	case s.uploads <- struct{}{}:
 		defer func() { <-s.uploads }()
 	default:
-		s.fail(w, r, errors.New("All write slots are busy. Try again shortly."), 429)
+		s.fail(w, r, invalidInput("All write slots are busy. Try again shortly."), 429)
 		return
 	}
 	if revision(r) != d.Revision {
@@ -145,7 +147,7 @@ func (s *Server) moveFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if source == destination {
-		s.fail(w, r, errors.New("Choose a different name or destination folder."), 422)
+		s.fail(w, r, invalidInput("Choose a different name or destination folder."), 422)
 		return
 	}
 	keys := []string{c.ID + "/" + d.Bucket + "/" + fs.PhysicalKey(source), c.ID + "/" + d.Bucket + "/" + fs.PhysicalKey(destination)}
@@ -193,7 +195,7 @@ func (s *Server) createMoveFolder(w http.ResponseWriter, r *http.Request) {
 	case s.uploads <- struct{}{}:
 		defer func() { <-s.uploads }()
 	default:
-		s.fail(w, r, errors.New("All write slots are busy. Try again shortly."), 429)
+		s.fail(w, r, invalidInput("All write slots are busy. Try again shortly."), 429)
 		return
 	}
 	unlock, err := s.writeLock(r, d, c, fs, key)
@@ -222,9 +224,9 @@ func (s *Server) createMoveFolder(w http.ResponseWriter, r *http.Request) {
 		s.done(w, r, "/directories/"+d.ID+"?path="+url.QueryEscape(parent))
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	htmlHeaders(w, r)
 	w.Header().Set("HX-Retarget", "#folder-create-result")
-	if err := s.templates.ExecuteTemplate(w, "folder-created", folderNode{Name: path.Base(key), Path: key, DirectoryID: d.ID}); err != nil {
+	if err := s.templates.ExecuteTemplate(w, "folder-created", folderNode{Language: requestLanguage(r), Name: path.Base(key), Path: key, DirectoryID: d.ID}); err != nil {
 		s.fail(w, r, err, 500)
 	}
 }
