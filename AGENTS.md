@@ -70,8 +70,9 @@ Do not push images, publish the repository, or deploy without authorization.
 
 When ACCESS_GATEWAY_URL / --access-gateway-url is configured, initialize
 internal/gatewayidentity before serving. Require X-Auth-Request-Token on every
-management route, including static assets, and verify its v4.public signature,
-issuer/audience/time, exact method/URI and UUID/name header equality. Cache public
+management route and verify its v4.public signature. The dedicated GET/HEAD
+`/static/*` handler serves public embedded files before identity verification.
+Verify issuer/audience/time, exact method/URI and UUID/name header equality. Cache public
 keys only until expiry; discovery outages must not extend trust. Keep the verifier
 and tests synchronized with the other S3 app's independent copy. Empty gateway URL
 preserves trusted-proxy mode; public Files capabilities and health probes bypass

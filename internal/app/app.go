@@ -140,7 +140,6 @@ func (s *Server) Handler() http.Handler {
 	handle := func(pattern string, handler http.HandlerFunc) {
 		mux.Handle(pattern, logging.Route(pattern, handler))
 	}
-	mux.Handle("GET /static/", logging.Route("GET /static/", http.StripPrefix("/static/", http.FileServerFS(web.Static()))))
 	handle("GET /{$}", s.home)
 	handle("GET /shares", s.shareList)
 	handle("GET /connections", s.connections)
@@ -186,6 +185,11 @@ func (s *Server) Handler() http.Handler {
 		// exceptions also allow an initial document to navigate there via HTMX.
 		if s.Config.ShareOrigin != "" {
 			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' https://www.gstatic.com/cv/js/sender/ https://www.gstatic.com/cast/sdk/libs/sender/ https://www.gstatic.com/eureka/clank/; connect-src 'self' "+s.Config.ShareOrigin+"; style-src 'self'; img-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+		}
+		if strings.HasPrefix(r.URL.Path, "/static/") {
+			logging.SetRoute(r.Context(), "/static/")
+			web.ServeStatic(w, r)
+			return
 		}
 		// Select public routes by the actual Host, never by forwarded identity.
 		if s.Config.ShareOrigin != "" && sameHost(r.Host, s.Config.ShareOrigin) {

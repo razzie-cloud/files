@@ -16,7 +16,6 @@ import (
 	"github.com/razzie-cloud/files/internal/logging"
 	"github.com/razzie-cloud/files/internal/storage"
 	"github.com/razzie-cloud/files/internal/store"
-	"github.com/razzie-cloud/files/internal/web"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -196,7 +195,6 @@ func (s *Server) publicHandler() http.Handler {
 	handle := func(pattern string, handler http.HandlerFunc) {
 		mux.Handle(pattern, logging.Route(pattern, handler))
 	}
-	mux.Handle("GET /static/", logging.Route("GET /static/", http.StripPrefix("/static/", http.FileServerFS(web.Static()))))
 	handle("GET /s/{share}", s.publicShare)
 	handle("GET /s/{share}/download", s.publicShare)
 	handle("POST /s/{share}/unlock", s.publicShare)

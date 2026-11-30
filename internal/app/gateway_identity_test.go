@@ -49,19 +49,12 @@ func TestSignedIdentityRequired(t *testing.T) {
 		}
 		return r
 	}
-	for _, signed := range []bool{false, true} {
-		r := request("/static/app.css", signed, false)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		want := 401
-		if signed {
-			want = 200
-		}
-		if w.Code != want {
-			t.Fatalf("signed=%v: got %d want %d: %s", signed, w.Code, want, w.Body.String())
-		}
+	asset := httptest.NewRecorder()
+	handler.ServeHTTP(asset, request("/static/app.css", false, false))
+	if asset.Code != 200 || asset.Header().Get("Cache-Control") != "public, max-age=60, s-maxage=300" || asset.Header().Get("Set-Cookie") != "" {
+		t.Fatalf("public asset: %d %v", asset.Code, asset.Header())
 	}
-	r := request("/static/app.css", true, false)
+	r := request("/connections", true, false)
 	r.Header.Set("X-Auth-Request-Name", "mallory")
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, r)
