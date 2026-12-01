@@ -189,8 +189,11 @@ fixed **30 seconds**, with at most 1,024 entries and coalesced concurrent loads.
 Refreshes reuse this snapshot without database queries; S3 listings/content stay
 live. Missing links are cached for five seconds. Backend errors are not cached,
 and expired snapshots are never served on errors. Management changes clear the
-local cache; other replicas see revocation/deletion/credential changes within
-30 seconds. Downloads already in flight may finish. Responses use `no-store` to
+local cache. When `NATS_INSTANCE_FROM` is set, Files updates a key in its
+JetStream account and each replica watches it to clear its own cache. The key
+carries no share IDs, credentials, or storage settings. Delivery is asynchronous
+and outages fall back to the same 30-second cache expiry. Downloads already in
+flight may finish. Responses use `no-store` to
 prevent browser caching of HTML and passwords.
 `Referrer-Policy: same-origin` preserves browser-generated Origins for native
 forms and suppresses referrers to other origins. Same-origin requests may include
@@ -277,6 +280,7 @@ Each environment variable also has a kebab-case CLI flag, for example
 | `MAX_UPLOAD_BYTES` | Plaintext per-file limit, default 1 GiB |
 | `MAX_CONCURRENT_UPLOADS` | Per-process upload slots, default four |
 | `CAST_SHARE_TTL` | Temporary playback lifetime, default `6h`, positive and at most `24h` (`--cast-share-ttl`) |
+| `NATS_INSTANCE_FROM` | Optional full broker NATS instance URL for share cache invalidation (`--nats-instance-from`) |
 | `MAX_LIST_ENTRIES` | Entries collected per directory, default 10,000 |
 | `S3_ALLOWED_PRIVATE_ENDPOINTS` | Comma-separated exact host:port exceptions, empty by default |
 | `S3_ALLOW_HTTP` | Default false; HTTP also requires an explicit endpoint exception |

@@ -323,7 +323,7 @@ func (s *Server) createCast(w http.ResponseWriter, r *http.Request) {
 		castStorageError(w, err)
 		return
 	}
-	s.shares.invalidate()
+	s.shares.changed()
 	logging.For(r.Context()).Info("Share created", "event", "share.created", "expires_at", v.ExpiresAt, "password_protected", false)
 	// Rebuild URLs after persistence assigned the random ID. No further I/O can
 	// fail between creation and the response (a lost response falls back to TTL).

@@ -52,7 +52,8 @@ share by directory name or physical S3 location. Public operations are read-only
 Optional share expiration is checked on every public request, including cache hits
 and password unlock; session cookies must not grant access past that deadline.
 Keep the fixed 30-second bounded snapshot cache, fail closed after expiry, and
-invalidate locally on management changes. Password sessions are share-scoped,
+invalidate locally on management changes. Optional JetStream notifications clear
+other replicas' caches without blocking writes or affecting readiness. Password sessions are share-scoped,
 signed, host-only cookies; never render passwords, hashes, or signing keys.
 Enforce read-only access before opening storage, and recheck after write locks.
 Store secrets as owner-scoped PostgreSQL records; keep them out of rendered forms
@@ -63,7 +64,9 @@ Keep the read-only legacy importer transactional and never overwrite/delete old 
 Run `gofmt`, `go build ./...`, `go vet ./...`, `go test ./...`, and
 `go test -race ./...`. Tests start in-memory S3 HTTP servers. PostgreSQL tests
 use `TEST_DATABASE_URL` only on loopback and create/drop random schemas. Without
-that variable they skip. Never point tests at production or use a production
+that variable they skip. The two-peer cache test uses a disposable loopback
+`TEST_NATS_DISCOVERY_URL` with `TEST_NATS_BROKER_TOKEN_FILE` for token mode.
+Never point tests at production or use a production
 Docker daemon. Add migrations rather than changing deployed schema migrations.
 
 Do not push images, publish the repository, or deploy without authorization.
@@ -83,7 +86,8 @@ unsigned role headers must not grant administrative authority.
 
 Broker discovery uses BROKER_TOKEN_FILE / --broker-token-file and optional
 BROKER_CA_FILE / --broker-ca-file. Discovery URLs carry only public client IDs.
-Keep internal/brokerdiscovery and its tests synchronized across first-party apps.
+Keep the common broker discovery code and tests synchronized across first-party
+apps. Files owns its NATS instance response parser.
 Never log discovery URLs or raw HTTP errors; no authentication fallback is allowed.
 
 Connections support an optional fixed bucket, on personal and shared records.

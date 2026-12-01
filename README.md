@@ -48,6 +48,7 @@ incoming identity headers and replace them with the gateway's verified headers.
 | --- | --- |
 | `ORIGIN` | Required public Files origin, e.g. `https://files.example.com` |
 | `POSTGRES_URI_FROM` | Broker URI endpoint, e.g. `http://database-broker:8080/v1/instances/postgres/files/uri` |
+| `NATS_INSTANCE_FROM` | Optional full broker NATS instance endpoint for share cache invalidation, e.g. `http://database-broker:8080/v1/instances/nats/files` |
 | `POSTGRES_URI` | Direct database connection; set this or `POSTGRES_URI_FROM`, exactly one |
 | `SHARE_ORIGIN` | Optional public sharing origin on a different hostname, e.g. `https://shared-files.example.com` |
 

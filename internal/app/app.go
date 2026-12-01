@@ -108,9 +108,13 @@ func New(cfg config.Config, repo store.Repository, secretStore *secrets.Store, f
 	if e != nil {
 		return nil, e
 	}
-	return &Server{identityVerifier: verifier, Config: cfg, Repo: repo, Secrets: secretStore, Storage: factory, Policy: policy, templates: t, uploads: make(chan struct{}, cfg.MaxUploads),
+	s := &Server{identityVerifier: verifier, Config: cfg, Repo: repo, Secrets: secretStore, Storage: factory, Policy: policy, templates: t, uploads: make(chan struct{}, cfg.MaxUploads),
 		passwordSlots: make(chan struct{}, 2), passwordRate: rate.NewLimiter(2, 5),
-		health: health.New(health.Check{Name: "postgres", Ping: func(ctx context.Context) error { return repo.Ping(ctx) }})}, nil
+		health: health.New(health.Check{Name: "postgres", Ping: func(ctx context.Context) error { return repo.Ping(ctx) }})}
+	if cfg.NATSInstanceFrom != "" {
+		s.shares.changes = make(chan struct{}, 1)
+	}
+	return s, nil
 }
 
 // StartHealthChecks starts the background monitor; stop it before closing Repo.
@@ -527,7 +531,7 @@ func (s *Server) saveConnection(w http.ResponseWriter, r *http.Request) {
 		action = "created"
 	}
 	logging.For(r.Context()).Info("Connection saved", "event", "connection.saved", "connection_id", c.ID, "action", action)
-	s.shares.invalidate()
+	s.shares.changed()
 	s.done(w, r, "/connections")
 }
 func (s *Server) removeConnection(w http.ResponseWriter, r *http.Request) {
@@ -543,7 +547,7 @@ func (s *Server) removeConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logging.For(r.Context()).Info("Connection removed", "event", "connection.removed", "connection_id", c.ID)
-	s.shares.invalidate()
+	s.shares.changed()
 	s.done(w, r, "/connections")
 }
 func (s *Server) directoryForm(w http.ResponseWriter, r *http.Request) {
@@ -601,7 +605,7 @@ func (s *Server) saveDirectory(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		logging.For(r.Context()).Info("Directory updated", "event", "directory.updated", "directory_id", d.ID, "connection_id", d.ConnectionID)
-		s.shares.invalidate()
+		s.shares.changed()
 		s.done(w, r, "/")
 		return
 	}
@@ -698,7 +702,7 @@ func (s *Server) saveDirectory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logging.For(r.Context()).Info("Directory created", "event", "directory.created", "directory_id", d.ID, "connection_id", d.ConnectionID)
-	s.shares.invalidate()
+	s.shares.changed()
 	s.done(w, r, "/")
 }
 func (s *Server) removeDirectory(w http.ResponseWriter, r *http.Request) {
@@ -711,7 +715,7 @@ func (s *Server) removeDirectory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logging.For(r.Context()).Info("Directory removed", "event", "directory.removed", "directory_id", d.ID)
-	s.shares.invalidate()
+	s.shares.changed()
 	s.done(w, r, "/")
 }
 func (s *Server) open(r *http.Request, write bool) (store.Directory, store.Connection, storage.FS, error) {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/razzie-cloud/files/internal/brokerdiscovery"
 	"io"
 	"net/url"
 	"os"
@@ -13,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/razzie-cloud/files/internal/brokerdiscovery"
 	"github.com/razzie-cloud/files/internal/gatewayidentity"
 )
 
@@ -20,6 +20,7 @@ type Config struct {
 	BrokerTokenFile                                                                         string
 	BrokerCAFile                                                                            string
 	AccessGatewayURL                                                                        string
+	NATSInstanceFrom                                                                        string
 	LandingOrigin                                                                           string
 	Port, Origin, ShareOrigin, PostgresURI, PostgresURIFrom, PasswordFile, ImportSecretsDir string
 	CastShareTTL                                                                            time.Duration
@@ -49,6 +50,7 @@ func Load(args []string, env func(string) string) (Config, error) {
 	str(&c.ShareOrigin, "share-origin", "SHARE_ORIGIN", "")
 	str(&c.PostgresURI, "postgres-uri", "POSTGRES_URI", "")
 	str(&c.PostgresURIFrom, "postgres-uri-from", "POSTGRES_URI_FROM", "")
+	str(&c.NATSInstanceFrom, "nats-instance-from", "NATS_INSTANCE_FROM", "")
 	str(&c.PasswordFile, "postgres-password-file", "POSTGRES_PASSWORD_FILE", "")
 	str(&c.ImportSecretsDir, "import-secrets-dir", "IMPORT_SECRETS_DIR", "")
 	str(&c.PrivateEndpoints, "s3-allowed-private-endpoints", "S3_ALLOWED_PRIVATE_ENDPOINTS", "")
@@ -133,7 +135,7 @@ func Load(args []string, env func(string) string) (Config, error) {
 
 func (c Config) DatabaseURI(ctx context.Context) (string, error) {
 	value := c.PostgresURI
-	if c.BrokerTokenFile != "" && c.PostgresURIFrom == "" {
+	if c.BrokerTokenFile != "" && c.PostgresURIFrom == "" && c.NATSInstanceFrom == "" {
 		return "", errors.New("BROKER_TOKEN_FILE requires discovery")
 	}
 	if c.PostgresURIFrom != "" {

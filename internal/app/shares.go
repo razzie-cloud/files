@@ -161,7 +161,7 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logging.For(r.Context()).Info("Share created", "event", "share.created", "expires_at", v.ExpiresAt, "password_protected", v.PasswordHash != "")
-	s.shares.invalidate()
+	s.shares.changed()
 	s.done(w, r, "/directories/"+d.ID+"/shares")
 }
 func (s *Server) removeShare(w http.ResponseWriter, r *http.Request) {
@@ -178,7 +178,7 @@ func (s *Server) removeShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logging.For(r.Context()).Info("Share revoked", "event", "share.revoked", "directory_id", d.ID)
-	s.shares.invalidate()
+	s.shares.changed()
 	if r.Header.Get("Accept") == "application/json" {
 		w.WriteHeader(http.StatusNoContent)
 		return

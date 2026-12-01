@@ -76,6 +76,8 @@ func run() error {
 	}
 	stopHealth := server.StartHealthChecks(ctx)
 	defer stopHealth()
+	stopShareNotifications := server.StartShareNotifications(ctx)
+	defer stopShareNotifications()
 	httpServer := &http.Server{Addr: cfg.Address(), Handler: server.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, ErrorLog: logging.ServerLogger()}
 	shutdownDone := make(chan struct{})
 	go func() {

@@ -31,6 +31,19 @@ type shareCache struct {
 	entries    map[string]shareCacheEntry
 	generation uint64
 	flights    singleflight.Group
+	changes    chan struct{}
+}
+
+func (c *shareCache) changed() {
+	c.invalidate()
+	c.signalChange()
+}
+
+func (c *shareCache) signalChange() {
+	select {
+	case c.changes <- struct{}{}:
+	default:
+	}
 }
 
 func (c *shareCache) invalidate() {
