@@ -12,7 +12,7 @@
 .public-workspace .file-metadata { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; font-size: .84rem; color: var(--pico-muted-color); margin: 0; }
 .shared-file-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: .7rem; flex-shrink: 0; }
 .shared-file-actions>a,.shared-file-actions>button { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; height: 42px; line-height: 1.25; margin: 0; }
-.public-workspace .workspace-footer { margin-top: 2rem; padding-top: 1.15rem; }
+.public-workspace .workspace-footer { margin-top: auto; padding-top: 1.15rem; }
 .recipient-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.65rem; }
 .recipient-heading>div:first-child { min-width: 0; }
 .recipient-heading .folder-actions { flex-shrink: 0; }
