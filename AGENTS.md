@@ -118,3 +118,12 @@ Use **connection** for saved S3 provider settings in UI labels, help, errors and
 documentation. Reserve **storage** for the data, provider or physical location;
 do not use it as another name for a connection. Preserve existing routes, form
 fields and database identifiers when changing wording.
+
+## Localization
+
+Every UI change must include English source messages and Hungarian catalog entries,
+including accessible labels, configured cards, browser copy and errors. Keep machine
+identifiers and user content literal. Catalog files are BCP 47 tags; adding a catalog
+registers its language automatically. Keep all catalogs' source keys and placeholders
+in sync. Run the module tests (including translation coverage) and the parent's
+`make test-localization`; inspect both languages/themes at mobile/tablet/desktop.
