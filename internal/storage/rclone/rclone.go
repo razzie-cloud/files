@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"path"
 	"sort"
 	"strconv"
@@ -43,6 +44,9 @@ type Factory struct {
 	ProxyURL   string
 	Policy     *Policy
 	MaxEntries int
+	Meter      interface {
+		Wrap(store.Connection, store.Directory, storage.FS) storage.FS
+	}
 }
 
 func defaults(backend string, overrides configmap.Simple) (configmap.Simple, error) {
@@ -60,7 +64,47 @@ func defaults(backend string, overrides configmap.Simple) (configmap.Simple, err
 	return m, nil
 }
 func (f *Factory) Open(ctx context.Context, c store.Connection, d store.Directory, credentials, keys secrets.Value) (storage.FS, error) {
-	return f.open(ctx, c, d, credentials, keys, true)
+	h, err := f.open(ctx, c, d, credentials, keys, true)
+	if err != nil {
+		return nil, err
+	}
+	if f.Meter != nil {
+		// open already validated this restriction. Meter the same resolved bucket
+		// when callers omit a bucket fixed by their connection.
+		d.Bucket, _ = c.BucketFor(d.Bucket)
+		h = f.Meter.Wrap(c, d, h)
+	}
+	return h, nil
+}
+
+// StorageBytes bypasses crypt and streams a recursive S3 listing, without the
+// interactive browser's entry limit, per-file HEADs or object downloads.
+func (f *Factory) StorageBytes(ctx context.Context, c store.Connection, d store.Directory, credentials secrets.Value) (int64, error) {
+	d.EncryptionMode = "none"
+	remote, err := f.open(ctx, c, d, credentials, secrets.Value{}, false)
+	if err != nil {
+		return 0, err
+	}
+	defer remote.Close()
+	h := remote.(*handle)
+	list := h.fs.Features().ListR
+	if list == nil {
+		return 0, errors.New("recursive S3 listing unavailable")
+	}
+	var bytes int64
+	err = list(ctx, "", func(entries fs.DirEntries) error {
+		for _, entry := range entries {
+			if _, ok := entry.(fs.Object); ok {
+				n := entry.Size()
+				if n < 0 || bytes > math.MaxInt64-n {
+					return errors.New("invalid S3 object size")
+				}
+				bytes += n
+			}
+		}
+		return nil
+	})
+	return bytes, cleanError(err)
 }
 
 // ProbeListing keeps the normal endpoint, credentials, bucket and user-prefix
@@ -137,7 +181,7 @@ func (f *Factory) open(ctx context.Context, c store.Connection, d store.Director
 // wrap uses rclone's exported cache API because crypt has no direct fs.Fs constructor.
 // Each handle has an unguessable name, and construction is pinned against expiry.
 func wrap(ctx context.Context, name string, underlying fs.Fs, d store.Directory, keys secrets.Value, limit int) (storage.FS, error) {
-	result := &handle{ctx: ctx, fs: underlying, limit: limit, root: d.Prefix}
+	result := &handle{ctx: ctx, fs: underlying, raw: underlying, limit: limit, root: d.Prefix}
 	if d.EncryptionMode == "rclone_crypt" {
 		alias := name + ":" + underlying.Root()
 		cache.Put(alias, underlying)
@@ -176,6 +220,7 @@ func wrap(ctx context.Context, name string, underlying fs.Fs, d store.Directory,
 type handle struct {
 	ctx             context.Context
 	fs              fs.Fs
+	raw             fs.Fs
 	crypt           *crypt.Fs
 	cacheName, root string
 	limit           int
@@ -200,6 +245,20 @@ func (h *handle) PhysicalKey(value string) string {
 		return h.root + "/" + value
 	}
 	return value
+}
+
+func (h *handle) PhysicalSize(ctx context.Context, key string) (int64, error) {
+	if _, err := storage.Path(key, false); err != nil {
+		return 0, err
+	}
+	if h.crypt != nil {
+		key = h.crypt.EncryptFileName(key)
+	}
+	o, err := h.raw.NewObject(ctx, key)
+	if err != nil {
+		return 0, cleanError(err)
+	}
+	return o.Size(), nil
 }
 func cleanError(e error) error {
 	if e == nil {

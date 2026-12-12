@@ -29,6 +29,8 @@ type Directory struct {
 	FilenameEncryption, FilenameEncoding, Suffix, CryptSecretRef  string
 	ReadOnly, DirectoryEncryption                                 bool
 	Revision, ConnectionRevision                                  int64
+	SizeBytes                                                     int64
+	SizeKnown                                                     bool
 }
 
 func (d Directory) Writable(c Connection) bool { return c.AccessMode == "writable" && !d.ReadOnly }
@@ -183,7 +185,11 @@ func (s *Store) Directories(ctx context.Context, owner string) ([]Directory, err
 		}
 		out = append(out, d)
 	}
-	return out, rows.Err()
+	if e = rows.Err(); e != nil {
+		return nil, e
+	}
+	rows.Close()
+	return out, s.attachSizes(ctx, out)
 }
 func (s *Store) Directory(ctx context.Context, owner, id string) (Directory, error) {
 	if _, e := uuid.Parse(id); e != nil {

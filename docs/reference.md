@@ -6,6 +6,7 @@ for development invariants.
 - [Authentication and proxy setup](#authentication)
 - [Sharing](#sharing) and [Google Cast](#google-cast)
 - [Configuration](#configuration) and [storage setup](#using-storage)
+- [Directory sizes](#directory-sizes)
 - [Secrets, recovery, and legacy upgrades](#secret-storage-and-recovery)
 - [Development](#development-and-checks) and [image publishing](#publish-an-image)
 - [Health probes](#health-probes) and [logging](#logging)
@@ -83,6 +84,56 @@ Audio browser regression checks: `go run tests/audio-browser.go` with Go and
 Chromium installed. `CHROMIUM_EXECUTABLE_PATH` optionally selects
 an existing Chromium executable. The checks use disposable HTTP fixtures and
 cover playback, seeking, errors, cleanup, and HTMX on desktop/mobile layouts.
+
+## Directory sizes
+
+Only the directory cards on the main page show a total. It counts current S3
+object bytes under the mapped prefix, including rclone encryption overhead;
+it excludes historical object versions and unfinished multipart uploads. Empty
+directories show `0 B`; unmeasured or uncertain totals show **Size pending**.
+Subdirectory listings and public shares retain their existing file sizes.
+
+Files runs River v0.27.0 in its existing PostgreSQL database, with two scan
+workers per replica. The elected queue leader checks for due locations every
+minute and on startup. A successful full scan makes a location due again after
+24 hours; outages, retries and queue load can delay completion. The last success
+time persists across restarts, and normal writes never postpone reconciliation.
+Startup applies the additive Files migration and serialized River migrations;
+there are no extra credentials, services or environment settings to prepare.
+
+Measurements are shared by S3 endpoint, bucket and exact effective physical
+prefix, independently of saved connection IDs, owners and crypt settings.
+User-ID prefixing remains part of that physical prefix. Different custom
+endpoints and AWS partitions have separate namespaces. Endpoint aliases for the
+same provider are conservatively treated as different locations. Matching
+directories share a scan lock and fresh result across replicas, avoiding repeated
+S3 listings. A recursive, paginated listing sums raw object sizes without
+downloading objects, running per-object HEADs or applying the browser entry limit.
+Failed or incomplete scans never replace the last successful total.
+
+Uploads (including replacement), deletion and moves compare raw object sizes
+before and after the operation and atomically adjust every measured mapping
+containing the affected keys. These checks add bounded HEAD requests to writes.
+Physical object locks coordinate accounting even through independent saved
+connections. Moves that copy successfully but fail to remove the source count
+both copies. Unknown S3 outcomes invalidate totals for prompt reconciliation;
+an accounting failure never changes an acknowledged S3 operation into a failure.
+
+Listings run without blocking writes. Before publishing, a scan tries to lock
+its bucket and compares a generation counter; active or overlapping Files mutations cause
+a retry instead of overwriting newer accounting. S3 and PostgreSQL have no shared
+transaction: crashes between the two systems, old replicas during an upgrade,
+direct bucket access and application bugs can cause temporary drift. Daily full
+reconciliation repairs it. Upgrade every replica for immediate write accounting.
+Continuous writes within a bucket can delay a stable full scan. Job payloads
+contain mapping/owner IDs only; workers resolve current scoped connections and
+credentials, retaining guarded S3 egress and ordinary read-only policies.
+
+`directory_sizes`, `size_buckets` and River tables contain derived data; connection,
+directory, secret and share tables remain durable settings that require backups.
+Removing a directory mapping still leaves its S3 objects intact. Old unused
+physical measurements are harmless and are not exposed without a current
+owner-scoped mapping.
 
 ## Authentication
 

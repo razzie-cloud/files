@@ -79,7 +79,7 @@ article>footer { margin-bottom: -1.6rem; padding-top: 1rem; padding-bottom: 1rem
 .content-columns>*,.form-layout>* { min-width: 0; }
 .card-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1.2rem; }
 .directory-card { position: relative; padding: 1.45rem; transition: border-color .15s, box-shadow .15s; }
-.directory-card:hover,.directory-card:focus-within { border-color: #9ebbb5; box-shadow: 0 4px 16px #183f3810; }
+.directory-card:hover,.directory-card:focus-within { border-color: #b28c4c; box-shadow: 0 0 0 1px #b28c4c; }
 .card-top { display: flex; justify-content: space-between; align-items: start; margin-bottom: 1.45rem; gap: .4rem; }
 .folder-tile { display: grid; place-items: center; width: 49px; height: 49px; border: 1px solid #d7e7e0; background: #eef5f1; color: #548475; border-radius: 10px; }
 .folder-tile .icon { width: 27px; height: 27px; }
@@ -89,6 +89,7 @@ article>footer { margin-bottom: -1.6rem; padding-top: 1rem; padding-bottom: 1rem
 .directory-card h2 a { color: #20344c; text-decoration: none; }
 .directory-card h2 a::after { content: ""; position: absolute; inset: 0; border-radius: var(--pico-border-radius); }
 .directory-card p { font-size: .82rem; margin-bottom: 1.3rem; }
+.directory-card .directory-size { display: flex; align-items: center; gap: .5rem; font-size: .9rem; }
 .directory-card footer { display: flex; align-items: center; justify-content: space-between; margin: 1.3rem 0 0; padding: 1rem 0 0; border-top: 1px solid var(--pico-muted-border-color); background: transparent; font-size: .78rem; }
 .directory-card footer a { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: .4rem; }
 .directory-card code { padding: 0; color: #718094; background: transparent; font-size: .74rem; }
@@ -250,7 +251,7 @@ details.dropdown>ul { min-width: 250px; right: 0; left: auto; }
 :root:not([data-theme="light"]) .badge { color: #b7c6dc; background: #2a374b; }
 :root:not([data-theme="light"]) .badge.green { color: #a0dcc2; background: #203d35; }
 :root:not([data-theme="light"]) .badge.amber { color: #e9c57e; background: #3b3224; }
-:root:not([data-theme="light"]) .directory-card:hover,:root:not([data-theme="light"]) .directory-card:focus-within { border-color: #a58a52; box-shadow: 0 4px 16px #00000020; }
+:root:not([data-theme="light"]) .directory-card:hover,:root:not([data-theme="light"]) .directory-card:focus-within { border-color: #c9a65a; box-shadow: 0 0 0 1px #c9a65a; }
 :root:not([data-theme="light"]) .folder-tile { color: #9bcebb; background: #223b36; border-color: #36534a; }
 :root:not([data-theme="light"]) .folder-tile.blue { color: #adc6ed; background: #26364e; border-color: #3a4d6b; }
 :root:not([data-theme="light"]) .folder-tile.amber { color: #e9c57e; background: #3b3224; border-color: #5a4a2d; }

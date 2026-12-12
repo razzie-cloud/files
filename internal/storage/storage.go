@@ -47,6 +47,15 @@ type Factory interface {
 	Open(context.Context, store.Connection, store.Directory, secrets.Value, secrets.Value) (FS, error)
 }
 
+// PhysicalSizer measures stored bytes below crypt, without downloading objects.
+type PhysicalSizer interface {
+	PhysicalSize(context.Context, string) (int64, error)
+}
+
+type SizeScanner interface {
+	StorageBytes(context.Context, store.Connection, store.Directory, secrets.Value) (int64, error)
+}
+
 // ListingProber checks access to an S3 prefix without requiring a directory
 // marker. A successful empty listing proves access even before the first upload.
 type ListingProber interface {

@@ -1,4 +1,7 @@
 {
+  "Actual S3 bytes, including encryption overhead. Reconciled every 24 hours.": "Tényleges S3-méret, a titkosítás többletével együtt. Ellenőrzés 24 óránként.",
+  "S3 size": "S3-méret",
+  "Size pending": "Méret kiszámítása folyamatban",
   "%d file": "%d fájl",
   "%d files": "%d fájl",
   "%d folder": "%d mappa",

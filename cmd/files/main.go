@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/razzie-cloud/files/internal/app"
 	"github.com/razzie-cloud/files/internal/config"
@@ -19,6 +20,7 @@ import (
 	"github.com/razzie-cloud/files/internal/secrets"
 	rclonestorage "github.com/razzie-cloud/files/internal/storage/rclone"
 	"github.com/razzie-cloud/files/internal/store"
+	"github.com/razzie-cloud/files/internal/usage"
 )
 
 func run() error {
@@ -39,7 +41,8 @@ func run() error {
 		return logging.Wrap("postgres_open", e)
 	}
 	defer database.Close()
-	database.SetMaxOpenConns(cfg.MaxUploads + 16)
+	// Each active upload uses an object-lock session and an accounting session.
+	database.SetMaxOpenConns(2*cfg.MaxUploads + 16)
 	database.SetMaxIdleConns(4)
 	database.SetConnMaxLifetime(30 * time.Minute)
 	if e = database.PingContext(startup); e != nil {
@@ -47,6 +50,20 @@ func run() error {
 	}
 	if e = db.Migrate(startup, database); e != nil {
 		return logging.Wrap("migrate_postgres", e)
+	}
+	poolConfig, e := pgxpool.ParseConfig(uri)
+	if e != nil {
+		return logging.Wrap("queue_config", e)
+	}
+	poolConfig.MaxConns = 6
+	poolConfig.ConnConfig.ConnectTimeout = 5 * time.Second
+	queuePool, e := pgxpool.NewWithConfig(startup, poolConfig)
+	if e != nil {
+		return logging.Wrap("queue_connect", e)
+	}
+	defer queuePool.Close()
+	if e = db.MigrateQueue(startup, queuePool); e != nil {
+		return logging.Wrap("queue_migrate", e)
 	}
 	secretStore := secrets.New(database)
 	if cfg.ImportSecretsDir != "" {
@@ -69,11 +86,28 @@ func run() error {
 		return logging.Wrap("egress_init", e)
 	}
 	defer egress.Close()
-	factory := &rclonestorage.Factory{ProxyURL: egress.URL, Policy: policy, MaxEntries: cfg.MaxEntries}
-	server, e := app.New(cfg, &store.Store{DB: database}, secretStore, factory, policy)
+	repo := &store.Store{DB: database}
+	factory := &rclonestorage.Factory{ProxyURL: egress.URL, Policy: policy, MaxEntries: cfg.MaxEntries, Meter: &usage.Meter{Repo: repo}}
+	engine, e := usage.New(queuePool, repo, secretStore, factory)
+	if e != nil {
+		return logging.Wrap("queue_init", e)
+	}
+	server, e := app.New(cfg, repo, secretStore, factory, policy)
 	if e != nil {
 		return logging.Wrap("template_init", e)
 	}
+	if e = engine.Client.Start(ctx); e != nil {
+		return logging.Wrap("queue_start", e)
+	}
+	defer func() {
+		shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if engine.Client.Stop(shutdown) != nil {
+			hard, cancelHard := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancelHard()
+			_ = engine.Client.StopAndCancel(hard)
+		}
+	}()
 	stopHealth := server.StartHealthChecks(ctx)
 	defer stopHealth()
 	stopShareNotifications := server.StartShareNotifications(ctx)
