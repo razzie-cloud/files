@@ -90,7 +90,9 @@ function showPreview(dialog, index) {
   media.src = link.href;
 }
 document.addEventListener("click", event => {
-  const link = event.target.closest("[data-preview]");
+  const link = event.target.closest("[data-gallery]")
+    ? document.querySelector("[data-preview]")
+    : event.target.closest("[data-preview]");
   const dialog = document.querySelector("#media-preview");
   if (!dialog) return;
   if (link) {

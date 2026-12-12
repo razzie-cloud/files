@@ -166,6 +166,18 @@ assert(window.shell===el('.topbar'),'pagination replaced the document');
 assert(!el('[data-preview]').hasAttribute('hx-boost'),'preview boosted');
 assert([...document.querySelectorAll('a[href*="/download"]')].every(a=>!a.hasAttribute('hx-boost')),'download boosted');
 assert(document.documentElement.scrollWidth<=innerWidth,'horizontal overflow');
+if (!publicPage) {
+  const listingURL=location.href;
+  const gallery=el('[data-gallery]');
+  assert(!gallery.disabled,'gallery unavailable after listing swap');
+  gallery.click();
+  assert(el('#media-preview').open,'gallery did not open the existing preview dialog');
+  assert(el('#media-title').textContent==='song.mp3','gallery did not start at the first preview');
+  assert(el('[data-preview-position]').textContent==='1 of 1','gallery duplicated name and action links');
+  el('[data-preview-close]').click();
+  await wait(()=>!el('[data-preview-audio]').hasAttribute('src'));
+  assert(location.href===listingURL&&window.shell===el('.topbar'),'gallery navigated away from the listing');
+}
 `)
 				b.Eval(`setTimeout(()=>history.back(),0)`)
 				waitNavigation(origin + base)
