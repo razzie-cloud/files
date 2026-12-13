@@ -90,7 +90,9 @@ Keep the common broker discovery code and tests synchronized across first-party
 apps. Files owns its NATS instance response parser.
 Never log discovery URLs or raw HTTP errors; no authentication fallback is allowed.
 
-Connections support an optional fixed bucket, on personal and shared records.
+Personal connections support an optional fixed bucket. Shared connections require
+an explicit bucket, even without quotas. Legacy shared records without a bucket
+remain saved but cannot open storage until an administrator fixes them.
 Use `Connection.BucketFor` before mapping validation/storage access and under the
 connection row lock when saving mappings. Never trust the read-only form field.
 SQL triggers reject mapping overrides and connection restrictions incompatible
@@ -127,3 +129,22 @@ identifiers and user content literal. Catalog files are BCP 47 tags; adding a ca
 registers its language automatically. Keep all catalogs' source keys and placeholders
 in sync. Run the module tests (including translation coverage) and the parent's
 `make test-localization`; inspect both languages/themes at mobile/tablet/desktop.
+
+## Storage quotas
+
+Only shared connections have optional total byte limits; user ID prefixing also
+allows an independent per-user limit. Total scope is the entire fixed bucket,
+user scope the complete physical UUID prefix. Count raw current object bytes,
+including crypt overhead, once per physical scope. Detached mappings retain usage.
+All recognized aliases in Files must enforce the same physical policies.
+
+Keep quota enforcement in the metered storage mutation path, including streaming
+uploads, replacements and moves. Atomically reserve against every applicable
+limit in PostgreSQL before passing growing bytes to S3. Moves reserve possible
+copy/delete duplicates. Never expire reservations by wall clock. Recovery needs
+a full stable scan with the exclusive bucket publication lock; scope discovery
+must work without attached directories. Preserve physical object locks, generation
+checks, signed administrator management and exact integer-byte parsing. Unknown
+usage blocks growth, while reads, deletions and shrinking replacements stay usable.
+Upgrade all replicas before enabling quotas; external writers and database-session
+loss during S3 operations remain outside a strict cross-system guarantee.

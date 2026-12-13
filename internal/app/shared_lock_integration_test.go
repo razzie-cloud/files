@@ -21,7 +21,7 @@ func TestSharedPrefixChangeWaitsForMapping(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := store.Connection{Owner: creator, Name: "Concurrent", Provider: "AWS", Region: "us-east-1", AccessMode: "writable", SecretRef: ref, Shared: true, UserIDPrefix: true}
+	c := store.Connection{Owner: creator, Name: "Concurrent", Provider: "AWS", Region: "us-east-1", AccessMode: "writable", SecretRef: ref, Shared: true, Bucket: "bucket", UserIDPrefix: true}
 	admin := store.WithAdmin(ctx, true)
 	if err := repo.SaveConnection(admin, &c); err != nil {
 		t.Fatal(err)

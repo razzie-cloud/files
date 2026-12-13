@@ -23,6 +23,8 @@ type Connection struct {
 	ID, Owner, Name, Provider, Endpoint, Region, AccessMode, SecretRef, Bucket string
 	PathStyle, Shared, UserIDPrefix, InUse                                     bool
 	Revision                                                                   int64
+	TotalQuota, UserQuota                                                      sql.NullInt64
+	TotalUsage, UserUsage                                                      DirectorySize
 }
 type Directory struct {
 	ID, Owner, ConnectionID, Name, Bucket, Prefix, EncryptionMode string
@@ -67,13 +69,13 @@ func translate(err error) error {
 	return err
 }
 
-const connectionColumns = "id,owner_user_id,name,provider,endpoint,region,path_style,access_mode,secret_ref,revision,shared,user_id_prefix,EXISTS(SELECT 1 FROM directories WHERE connection_id=storage_connections.id),bucket"
+const connectionColumns = "id,owner_user_id,name,provider,endpoint,region,path_style,access_mode,secret_ref,revision,shared,user_id_prefix,EXISTS(SELECT 1 FROM directories WHERE connection_id=storage_connections.id),bucket,total_quota_bytes,user_quota_bytes"
 const directoryColumns = "id,owner_user_id,connection_id,name,bucket,prefix,read_only,encryption_mode,filename_encryption,directory_encryption,filename_encoding,suffix,COALESCE(crypt_secret_ref,''),revision"
 
 type scanner interface{ Scan(...any) error }
 
 func scanConnection(row scanner) (c Connection, err error) {
-	err = row.Scan(&c.ID, &c.Owner, &c.Name, &c.Provider, &c.Endpoint, &c.Region, &c.PathStyle, &c.AccessMode, &c.SecretRef, &c.Revision, &c.Shared, &c.UserIDPrefix, &c.InUse, &c.Bucket)
+	err = row.Scan(&c.ID, &c.Owner, &c.Name, &c.Provider, &c.Endpoint, &c.Region, &c.PathStyle, &c.AccessMode, &c.SecretRef, &c.Revision, &c.Shared, &c.UserIDPrefix, &c.InUse, &c.Bucket, &c.TotalQuota, &c.UserQuota)
 	return c, translate(err)
 }
 func scanDirectory(row scanner) (d Directory, err error) {
@@ -94,13 +96,26 @@ func (s *Store) Connections(ctx context.Context, owner string) ([]Connection, er
 		}
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if e = rows.Err(); e != nil {
+		return nil, e
+	}
+	rows.Close()
+	for i := range out {
+		if e = s.attachQuotaUsage(ctx, owner, &out[i]); e != nil {
+			return nil, e
+		}
+	}
+	return out, nil
 }
 func (s *Store) Connection(ctx context.Context, owner, id string) (Connection, error) {
 	if _, e := uuid.Parse(id); e != nil {
 		return Connection{}, ErrNotFound
 	}
-	return scanConnection(s.DB.QueryRowContext(ctx, "SELECT "+connectionColumns+" FROM storage_connections WHERE id=$1 AND (owner_user_id=$2 OR shared)", id, owner))
+	c, err := scanConnection(s.DB.QueryRowContext(ctx, "SELECT "+connectionColumns+" FROM storage_connections WHERE id=$1 AND (owner_user_id=$2 OR shared)", id, owner))
+	if err == nil {
+		err = s.attachQuotaUsage(ctx, owner, &c)
+	}
+	return c, err
 }
 func (s *Store) SaveConnection(ctx context.Context, c *Connection) error {
 	if c.Shared && !IsAdmin(ctx) {
@@ -109,11 +124,13 @@ func (s *Store) SaveConnection(ctx context.Context, c *Connection) error {
 	if c.UserIDPrefix && !c.Shared {
 		return ErrConflict
 	}
+	var previous Connection
 	if c.ID != "" {
 		old, err := s.Connection(ctx, c.Owner, c.ID)
 		if err != nil {
 			return err
 		}
+		previous = old
 		if old.Shared && !IsAdmin(ctx) {
 			return ErrForbidden
 		}
@@ -121,13 +138,40 @@ func (s *Store) SaveConnection(ctx context.Context, c *Connection) error {
 			return ErrConflict
 		}
 	}
+	if err := c.ValidateQuotas(); err != nil {
+		return err
+	}
+	tx, e := s.DB.BeginTx(ctx, nil)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	newBaseline := c.TotalQuota.Valid && !previous.TotalQuota.Valid || c.UserQuota.Valid && !previous.UserQuota.Valid
+	finish := func() error {
+		if (c.TotalQuota.Valid || c.UserQuota.Valid) && (newBaseline || c.Endpoint != previous.Endpoint || c.Region != previous.Region || c.Bucket != previous.Bucket || c.UserIDPrefix != previous.UserIDPrefix) {
+			bucket := SizeBucket(*c, c.Bucket)
+			if _, err := tx.ExecContext(ctx, `UPDATE size_buckets SET generation=generation+1 WHERE id=$1`, bucket); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE directory_sizes SET bytes=NULL,checked_at=NULL WHERE bucket_id=$1`, bucket); err != nil {
+				return err
+			}
+		}
+		return tx.Commit()
+	}
 	if c.ID == "" {
 		c.ID = uuid.NewString()
-		_, e := s.DB.ExecContext(ctx, `INSERT INTO storage_connections(id,owner_user_id,name,provider,endpoint,region,path_style,access_mode,secret_ref,shared,user_id_prefix,bucket) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, c.ID, c.Owner, c.Name, c.Provider, c.Endpoint, c.Region, c.PathStyle, c.AccessMode, c.SecretRef, c.Shared, c.UserIDPrefix, c.Bucket)
+		_, e := tx.ExecContext(ctx, `INSERT INTO storage_connections(id,owner_user_id,name,provider,endpoint,region,path_style,access_mode,secret_ref,shared,user_id_prefix,bucket,total_quota_bytes,user_quota_bytes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`, c.ID, c.Owner, c.Name, c.Provider, c.Endpoint, c.Region, c.PathStyle, c.AccessMode, c.SecretRef, c.Shared, c.UserIDPrefix, c.Bucket, c.TotalQuota, c.UserQuota)
+		if e != nil {
+			return translate(e)
+		}
+		if e = finish(); e != nil {
+			return e
+		}
 		c.Revision = 1
-		return translate(e)
+		return nil
 	}
-	res, e := s.DB.ExecContext(ctx, `UPDATE storage_connections SET name=$3,provider=$4,endpoint=$5,region=$6,path_style=$7,access_mode=$8,secret_ref=$9,user_id_prefix=$11,bucket=$12,revision=revision+1,updated_at=now() WHERE id=$1 AND owner_user_id=$2 AND revision=$10`, c.ID, c.Owner, c.Name, c.Provider, c.Endpoint, c.Region, c.PathStyle, c.AccessMode, c.SecretRef, c.Revision, c.UserIDPrefix, c.Bucket)
+	res, e := tx.ExecContext(ctx, `UPDATE storage_connections SET name=$3,provider=$4,endpoint=$5,region=$6,path_style=$7,access_mode=$8,secret_ref=$9,user_id_prefix=$11,bucket=$12,total_quota_bytes=$13,user_quota_bytes=$14,revision=revision+1,updated_at=now() WHERE id=$1 AND owner_user_id=$2 AND revision=$10`, c.ID, c.Owner, c.Name, c.Provider, c.Endpoint, c.Region, c.PathStyle, c.AccessMode, c.SecretRef, c.Revision, c.UserIDPrefix, c.Bucket, c.TotalQuota, c.UserQuota)
 	if e != nil {
 		return translate(e)
 	}
@@ -137,6 +181,9 @@ func (s *Store) SaveConnection(ctx context.Context, c *Connection) error {
 	}
 	if n != 1 {
 		return ErrConflict
+	}
+	if e = finish(); e != nil {
+		return e
 	}
 	c.Revision++
 	return nil
@@ -303,4 +350,17 @@ func (s *Store) LockMany(ctx context.Context, keys []string) (func(), error) {
 		}
 		conn.Close()
 	}, nil
+}
+
+func (s *Store) attachQuotaUsage(ctx context.Context, owner string, c *Connection) (err error) {
+	if c.TotalQuota.Valid {
+		c.TotalUsage, err = s.Size(ctx, SizeBucket(*c, c.Bucket), "")
+		if err != nil {
+			return err
+		}
+	}
+	if c.UserQuota.Valid {
+		c.UserUsage, err = s.Size(ctx, SizeBucket(*c, c.Bucket), owner)
+	}
+	return err
 }

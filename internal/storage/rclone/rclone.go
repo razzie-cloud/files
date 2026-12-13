@@ -247,6 +247,14 @@ func (h *handle) PhysicalKey(value string) string {
 	return value
 }
 
+// Use rclone's own size calculation, including the encrypted empty-file header.
+func (h *handle) StoredUploadSize(n int64) int64 {
+	if h.crypt != nil {
+		return (&crypt.Cipher{}).EncryptedSize(n)
+	}
+	return n
+}
+
 func (h *handle) PhysicalSize(ctx context.Context, key string) (int64, error) {
 	if _, err := storage.Path(key, false); err != nil {
 		return 0, err

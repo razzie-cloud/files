@@ -4,6 +4,8 @@ import "encoding/json"
 
 // Browser sources share the main catalog; public pages need only browser copy.
 var browserSources = []string{
+	"Enter a positive storage limit in GiB, or leave it blank.",
+	"Shared connections require a bucket.",
 	"Access expires {date}.",
 	"Cancel",
 	"Cast SDK could not load. Check browser support and network access.",

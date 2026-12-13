@@ -48,6 +48,8 @@ type Factory interface {
 }
 
 // PhysicalSizer measures stored bytes below crypt, without downloading objects.
+type UploadSizer interface{ StoredUploadSize(int64) int64 }
+
 type PhysicalSizer interface {
 	PhysicalSize(context.Context, string) (int64, error)
 }

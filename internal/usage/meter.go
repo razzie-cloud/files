@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"time"
 
 	"github.com/razzie-cloud/files/internal/storage"
@@ -26,7 +27,7 @@ type measured struct {
 	directory  store.Directory
 }
 
-func (f *measured) mutate(ctx context.Context, keys []string, operation func() error) error {
+func (f *measured) mutate(ctx context.Context, keys []string, operation func(*store.QuotaWrite, []int64) error) error {
 	bucket := store.SizeBucket(f.connection, f.directory.Bucket)
 	prefix := f.connection.StoragePrefix(f.directory.Owner, f.directory.Prefix)
 	if err := f.meter.Repo.EnsureSize(ctx, bucket, prefix); err != nil {
@@ -60,7 +61,18 @@ func (f *measured) mutate(ctx context.Context, keys []string, operation func() e
 	for i, key := range keys {
 		before[i] = measure(ctx, key)
 	}
-	err = operation()
+	quota, err := store.BeginQuotaWrite(ctx, conn, bucket, physicalKeys)
+	if err != nil {
+		return err
+	}
+	if !known && len(keys) == 2 && len(quota.Scopes) > 0 {
+		_ = store.FinishQuotaWrite(ctx, conn, bucket, nil, false, quota.ID)
+		return store.ErrQuotaPending
+	}
+	err = operation(quota, before)
+	if len(quota.Scopes) > 0 && err != nil && !errors.Is(err, store.ErrQuota) && !errors.Is(err, store.ErrUserQuota) && !errors.Is(err, store.ErrQuotaPending) {
+		known = false
+	}
 	// S3 may have committed even when the caller disconnected. Finish accounting
 	// with a bounded independent context, retaining the original operation result.
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
@@ -69,7 +81,7 @@ func (f *measured) mutate(ctx context.Context, keys []string, operation func() e
 	for i, key := range keys {
 		changes = append(changes, store.SizeChange{Key: f.PhysicalKey(key), Delta: measure(cleanup, key) - before[i]})
 	}
-	if accountingErr := store.FinishSizeWrite(cleanup, conn, bucket, changes, known); accountingErr != nil {
+	if accountingErr := store.FinishQuotaWrite(cleanup, conn, bucket, changes, known, quota.ID); accountingErr != nil {
 		slog.Warn("Directory size update failed", "event", "directory_size.update_failed")
 		// A failed transaction must not undo or misreport an acknowledged S3 write.
 		_ = store.FinishSizeWrite(cleanup, conn, bucket, nil, false)
@@ -78,18 +90,90 @@ func (f *measured) mutate(ctx context.Context, keys []string, operation func() e
 }
 
 func (f *measured) Put(ctx context.Context, key string, in io.Reader) error {
-	return f.mutate(ctx, []string{key}, func() error { return f.FS.Put(ctx, key, in) })
+	return f.mutate(ctx, []string{key}, func(w *store.QuotaWrite, before []int64) error {
+		if len(w.Scopes) == 0 {
+			return f.FS.Put(ctx, key, in)
+		}
+		sizer, ok := f.FS.(storage.UploadSizer)
+		if !ok {
+			return errors.New("upload size calculation unavailable")
+		}
+		// Reserve in small windows to avoid a SQL transaction for every reader
+		// buffer. Near the limit, retry with the exact required growth.
+		var reserved int64
+		reserve := func(growth int64) error {
+			return w.Reserve(ctx, []store.SizeChange{{Key: f.PhysicalKey(key), Delta: growth}})
+		}
+		r := &quotaReader{Reader: in, reserve: func(n int64) error {
+			growth := sizer.StoredUploadSize(n) - before[0]
+			if growth <= reserved {
+				return nil
+			}
+			ahead := growth
+			if growth <= math.MaxInt64-(1<<20) {
+				ahead = (growth + (1 << 20) - 1) / (1 << 20) * (1 << 20)
+			}
+			err := reserve(ahead)
+			if ahead != growth && (errors.Is(err, store.ErrQuota) || errors.Is(err, store.ErrUserQuota)) {
+				ahead = growth
+				err = reserve(growth)
+			}
+			if err == nil {
+				reserved = ahead
+			}
+			return err
+		}}
+		if err := r.reserve(0); err != nil {
+			return err
+		}
+		err := f.FS.Put(ctx, key, r)
+		// S3 adapters may wrap reader errors; retain the actionable quota error.
+		if r.err != nil {
+			return r.err
+		}
+		return err
+	})
 }
+
+type quotaReader struct {
+	io.Reader
+	total   int64
+	reserve func(int64) error
+	err     error
+}
+
+func (r *quotaReader) Read(p []byte) (int, error) {
+	if r.err != nil {
+		return 0, r.err
+	}
+	n, err := r.Reader.Read(p)
+	if n > 0 {
+		if e := r.reserve(r.total + int64(n)); e != nil {
+			r.err = e
+			return 0, e
+		}
+		r.total += int64(n)
+	}
+	return n, err
+}
+
 func (f *measured) Remove(ctx context.Context, key string, directory bool) error {
 	keys := []string{key}
 	if directory {
 		keys = nil
-	} // S3 directory markers use zero bytes.
-	return f.mutate(ctx, keys, func() error { return f.FS.Remove(ctx, key, directory) })
+	}
+	return f.mutate(ctx, keys, func(*store.QuotaWrite, []int64) error { return f.FS.Remove(ctx, key, directory) })
 }
 func (f *measured) Mkdir(ctx context.Context, key string) error {
-	return f.mutate(ctx, nil, func() error { return f.FS.Mkdir(ctx, key) })
+	return f.mutate(ctx, nil, func(*store.QuotaWrite, []int64) error { return f.FS.Mkdir(ctx, key) })
 }
 func (f *measured) Move(ctx context.Context, source, destination string) error {
-	return f.mutate(ctx, []string{source, destination}, func() error { return f.FS.Move(ctx, source, destination) })
+	return f.mutate(ctx, []string{source, destination}, func(w *store.QuotaWrite, before []int64) error {
+		// Copy/delete can leave both objects. Reserve the entire destination until
+		// source removal is confirmed, even when the successful net change is zero.
+		if err := w.Reserve(ctx, []store.SizeChange{{Key: f.PhysicalKey(destination), Delta: before[0]}}); err != nil {
+			return err
+		}
+		return f.FS.Move(ctx, source, destination)
+	})
 }

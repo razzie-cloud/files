@@ -31,6 +31,7 @@ func New(pool *pgxpool.Pool, repo *store.Store, secrets *secrets.Store, scanner 
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &scheduleWorker{engine: e})
 	river.AddWorker(workers, &scanWorker{engine: e})
+	river.AddWorker(workers, &quotaScanWorker{engine: e})
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Workers:    workers,
 		Queues:     map[string]river.QueueConfig{"size_schedule": {MaxWorkers: 1}, "size_scan": {MaxWorkers: 2}},
@@ -93,6 +94,23 @@ func (w *scheduleWorker) Work(ctx context.Context, job *river.Job[ScheduleArgs])
 	return nil
 }
 func (e *Engine) schedule(ctx context.Context, args ScheduleArgs) error {
+	if args.Cursor == "" {
+		targets, err := e.Repo.QuotaTargets(ctx)
+		if err != nil {
+			return err
+		}
+		for _, v := range targets {
+			needed, err := e.Repo.QuotaNeedsScan(ctx, v)
+			if err != nil {
+				return err
+			}
+			if needed {
+				if _, err = e.Client.Insert(ctx, QuotaScanArgs{Scope: v.ID}, nil); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	dirs, err := e.Repo.SizeTargets(ctx, args.Cursor)
 	if err != nil {
 		return err
@@ -211,4 +229,89 @@ func (e *Engine) Reconcile(ctx context.Context, args ScanArgs) error {
 		return ErrChanged
 	}
 	return nil
+}
+
+// Job payloads contain only an internal scope ID, never paths or credentials.
+type QuotaScanArgs struct {
+	Scope string `json:"scope"`
+}
+
+func (QuotaScanArgs) Kind() string                 { return "scan_quota_size" }
+func (QuotaScanArgs) InsertOpts() river.InsertOpts { return unique("size_scan") }
+
+type quotaScanWorker struct {
+	river.WorkerDefaults[QuotaScanArgs]
+	engine *Engine
+}
+
+func (*quotaScanWorker) Timeout(*river.Job[QuotaScanArgs]) time.Duration { return 30 * time.Minute }
+func (w *quotaScanWorker) Work(ctx context.Context, job *river.Job[QuotaScanArgs]) error {
+	err := w.engine.ReconcileQuota(ctx, job.Args)
+	if errors.Is(err, ErrChanged) {
+		return river.JobSnooze(5 * time.Second)
+	}
+	if err != nil {
+		slog.Warn("Quota size reconciliation failed", "event", "quota.scan_failed")
+		return errors.New("quota size scan failed")
+	}
+	return nil
+}
+
+func (e *Engine) ReconcileQuota(ctx context.Context, args QuotaScanArgs) error {
+	v, c, err := e.Repo.QuotaTarget(ctx, args.Scope)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	unlock, err := e.Repo.Lock(ctx, "size-scan/"+v.Bucket+"/"+v.Prefix)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	needed, err := e.Repo.QuotaNeedsScan(ctx, v)
+	if err != nil || !needed {
+		return err
+	}
+	var generation int64
+	if err = e.Repo.DB.QueryRowContext(ctx, `SELECT generation FROM size_buckets WHERE id=$1`, v.Bucket).Scan(&generation); err != nil {
+		return err
+	}
+	credentials, err := e.Secrets.Get(ctx, c.Owner, c.SecretRef)
+	if err != nil {
+		return err
+	}
+	// The scope already contains the physical UUID prefix. Scan raw S3 bytes
+	// without crypt or a mapping and without adding the UUID a second time.
+	raw := c
+	raw.UserIDPrefix = false
+	d := store.Directory{Owner: c.Owner, Bucket: c.Bucket, Prefix: v.Prefix, EncryptionMode: "none"}
+	bytes, err := e.Scanner.StorageBytes(ctx, raw, d, credentials)
+	if err != nil {
+		return err
+	}
+	conn, release, err := e.Repo.TrySizePublishLock(ctx, v.Bucket)
+	if err != nil {
+		return err
+	}
+	if conn == nil {
+		return ErrChanged
+	}
+	defer release()
+	_, current, err := e.Repo.QuotaTarget(ctx, args.Scope)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if current.Revision != c.Revision {
+		return ErrChanged
+	}
+	err = store.PublishQuotaSize(ctx, conn, v, generation, bytes, c)
+	if errors.Is(err, store.ErrConflict) {
+		return ErrChanged
+	}
+	return err
 }

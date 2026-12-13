@@ -66,3 +66,7 @@ body:has(#connection-dialog[open]) { overflow: hidden; }
 .storage-path { overflow-wrap: anywhere; font-size: .8rem; color: var(--pico-muted-color); }
 .connection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 .connection-actions>* { margin: 0; }
+
+[data-quota-options][hidden], [data-user-quota][hidden] { display: none; }
+
+.connection-form [data-quota-options] .two-column-form { align-items: end; }

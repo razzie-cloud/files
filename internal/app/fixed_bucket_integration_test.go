@@ -134,15 +134,22 @@ func TestFixedBucketPolicyAndConnectionDefaults(t *testing.T) {
 			if out := request("POST", update, actor, shared, values); out.Code != 409 {
 				t.Fatal("incompatible restriction changed", out.Code, out.Body.String())
 			}
-			values.Set("bucket", "")
-			if out := request("POST", update, actor, shared, values); out.Code != 303 {
-				t.Fatal("clear restriction", out.Code, out.Body.String())
+			if shared {
+				values.Set("bucket", "")
+				if out := request("POST", update, actor, shared, values); out.Code != 422 {
+					t.Fatal("cleared shared bucket", out.Code)
+				}
+			} else {
+				values.Set("bucket", "")
+				if out := request("POST", update, actor, shared, values); out.Code != 303 {
+					t.Fatal("clear restriction", out.Code, out.Body.String())
+				}
+				c, err = repo.Connection(ctx, member, c.ID)
+				if err != nil || c.Bucket != "" {
+					t.Fatal(c, err)
+				}
+				values.Set("revision", fmt.Sprint(c.Revision))
 			}
-			c, err = repo.Connection(ctx, member, c.ID)
-			if err != nil || c.Bucket != "" {
-				t.Fatal(c, err)
-			}
-			values.Set("revision", fmt.Sprint(c.Revision))
 			values.Set("bucket", "test")
 			if out := request("POST", update, actor, shared, values); out.Code != 303 {
 				t.Fatal("compatible existing restriction", out.Code, out.Body.String())

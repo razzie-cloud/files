@@ -98,7 +98,7 @@ func New(cfg config.Config, repo store.Repository, secretStore *secrets.Store, f
 	if cfg.CastShareTTL <= 0 || cfg.CastShareTTL > 24*time.Hour {
 		return nil, errors.New("invalid Cast share lifetime")
 	}
-	t, e := template.New("templates").Funcs(template.FuncMap{"size": size, "base": path.Base, "mediaKind": mediaKind, "fileLabel": fileLabel, "castType": castType}).ParseFS(web.Assets, "templates.html")
+	t, e := template.New("templates").Funcs(template.FuncMap{"size": size, "quotaInput": quotaInput, "base": path.Base, "mediaKind": mediaKind, "fileLabel": fileLabel, "castType": castType}).ParseFS(web.Assets, "templates.html")
 	if e != nil {
 		return nil, e
 	}
@@ -291,6 +291,18 @@ func (s *Server) failView(w http.ResponseWriter, r *http.Request, e error, statu
 	case errors.Is(e, store.ErrNotFound), errors.Is(e, storage.ErrNotFound):
 		status = 404
 		message = "Not found."
+	case errors.Is(e, store.ErrSharedBucket):
+		status = 422
+		message = "Shared connections require a bucket. Ask an administrator to select one."
+	case errors.Is(e, store.ErrQuota):
+		status = 409
+		message = "The connection's storage limit would be exceeded. Delete files or ask an administrator to increase the limit."
+	case errors.Is(e, store.ErrUserQuota):
+		status = 409
+		message = "Your storage limit for this connection would be exceeded. Delete files or ask an administrator to increase the limit."
+	case errors.Is(e, store.ErrQuotaPending):
+		status = 503
+		message = "Storage usage is being checked. Try this upload again shortly."
 	case errors.Is(e, store.ErrBucket):
 		status = 422
 		message = "Bucket is fixed by the connection."
@@ -477,6 +489,23 @@ func (s *Server) saveConnection(w http.ResponseWriter, r *http.Request) {
 	}
 	c.UserIDPrefix = checked(r, "user_id_prefix")
 	c.Bucket = strings.TrimSpace(r.FormValue("bucket"))
+	if c.Shared && c.Bucket == "" {
+		s.fail(w, r, store.ErrSharedBucket, 422)
+		return
+	}
+	var quotaErr error
+	c.TotalQuota, quotaErr = parseQuota(r.FormValue("total_quota_gib"))
+	if quotaErr == nil {
+		c.UserQuota, quotaErr = parseQuota(r.FormValue("user_quota_gib"))
+	}
+	if quotaErr != nil {
+		s.fail(w, r, quotaErr, 422)
+		return
+	}
+	if (!c.Shared && (c.TotalQuota.Valid || c.UserQuota.Valid)) || (!c.UserIDPrefix && c.UserQuota.Valid) {
+		s.fail(w, r, invalidInput("Storage limits require a shared connection; per-user limits also require user ID prefixes."), 422)
+		return
+	}
 	c.Name = r.FormValue("name")
 	c.Provider = r.FormValue("provider")
 	c.Endpoint = strings.TrimSpace(r.FormValue("endpoint"))

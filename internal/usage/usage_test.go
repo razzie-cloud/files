@@ -75,7 +75,7 @@ func setup(t *testing.T, encrypted bool) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.c = store.Connection{Owner: owner, Name: "Shared", Shared: true, Provider: "Other", Endpoint: remote.URL, Region: "us-east-1", PathStyle: true, AccessMode: "writable", SecretRef: ref}
+	f.c = store.Connection{Owner: owner, Name: "Shared", Shared: true, Bucket: "size-test", Provider: "Other", Endpoint: remote.URL, Region: "us-east-1", PathStyle: true, AccessMode: "writable", SecretRef: ref}
 	if err = f.repo.SaveConnection(store.WithAdmin(ctx, true), &f.c); err != nil {
 		t.Fatal(err)
 	}

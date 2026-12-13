@@ -114,7 +114,7 @@ func TestListingProbeChecksAccessWithoutDirectoryMarkers(t *testing.T) {
 			if count != 0 {
 				t.Fatal("fixed bucket rejection must precede S3 access")
 			}
-			c.Bucket = ""
+			c.Bucket = "another-bucket"
 			if err := factory.ProbeListing(ctx, c, other, credentials); !errors.Is(err, storage.ErrNotFound) {
 				t.Fatal("missing bucket reported success", err)
 			}

@@ -104,7 +104,7 @@ func TestConnectionListingWithEmptyUserPrefix(t *testing.T) {
 	missing := c
 	missing.ID = ""
 	missing.Name = "Unrestricted"
-	missing.Bucket = ""
+	missing.Bucket = "missing-bucket"
 	if err := repo.SaveConnection(store.WithAdmin(ctx, true), &missing); err != nil {
 		t.Fatal(err)
 	}

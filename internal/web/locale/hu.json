@@ -391,5 +391,18 @@
   "{name} · {position} of {total}": "{name} · {position} / {total}",
   "{name} · {position} of {total} · Paused": "{name} · {position} / {total} · Szünetel",
   "{position} / {total} seconds": "{position} / {total} másodperc",
-  "{position} of {total}": "{position} / {total}"
+  "{position} of {total}": "{position} / {total}",
+  "Shared connections require a bucket. Ask an administrator to select one.": "A megosztott kapcsolatokhoz meg kell adni egy tárolót. Kérj meg egy rendszergazdát a kiválasztására.",
+  "The connection's storage limit would be exceeded. Delete files or ask an administrator to increase the limit.": "A művelet túllépné a kapcsolat tárhelykorlátját. Törölj fájlokat, vagy kérd meg a rendszergazdát a korlát növelésére.",
+  "Your storage limit for this connection would be exceeded. Delete files or ask an administrator to increase the limit.": "A művelet túllépné az ehhez a kapcsolathoz tartozó személyes tárhelykorlátodat. Törölj fájlokat, vagy kérd meg a rendszergazdát a korlát növelésére.",
+  "Storage usage is being checked. Try this upload again shortly.": "A tárhelyhasználat ellenőrzése folyamatban van. Próbáld meg újra a feltöltést egy kicsit később.",
+  "Enter a positive storage limit in GiB, or leave it blank.": "Adj meg egy pozitív tárhelykorlátot GiB egységben, vagy hagyd üresen.",
+  "Storage limits require a shared connection; per-user limits also require user ID prefixes.": "Tárhelykorlát csak megosztott kapcsolathoz adható meg; a felhasználónkénti korláthoz felhasználói azonosító szerinti előtag is szükséges.",
+  "Storage limits": "Tárhelykorlátok",
+  "Leave blank for unlimited storage. Limits count stored bytes, including encryption overhead.": "Korlátlan tárhelyhez hagyd üresen. A korlátok a tárolt bájtokra vonatkoznak, a titkosítás többletével együtt.",
+  "Shared connections require a bucket. Every directory uses this bucket.": "A megosztott kapcsolatokhoz meg kell adni egy tárolót. Minden könyvtár ezt a tárolót használja.",
+  "Total storage": "Teljes tárhely",
+  "Total limit (GiB)": "Teljes korlát (GiB)",
+  "Per-user limit (GiB)": "Felhasználónkénti korlát (GiB)",
+  "Shared connections require a bucket.": "A megosztott kapcsolatokhoz meg kell adni egy tárolót."
 }

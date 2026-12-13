@@ -33,6 +33,9 @@ func (c Connection) StoragePrefix(owner, prefix string) string {
 var ErrBucket = errors.New("bucket is fixed by the connection")
 
 func (c Connection) BucketFor(requested string) (string, error) {
+	if c.Shared && c.Bucket == "" {
+		return "", ErrSharedBucket
+	}
 	if c.Bucket == "" {
 		return requested, nil
 	}

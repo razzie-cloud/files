@@ -65,6 +65,21 @@
       const options = form.querySelector('[data-shared-options]');
       if (!options || !shared) return;
       options.hidden = !shared.checked;
+      const enabled = shared.checked;
+      const bucket = form.querySelector('[name=bucket]');
+      bucket.required = enabled;
+      bucket.setCustomValidity('');
+      for (const kind of ['label', 'help']) {
+        form.querySelector('[data-personal-bucket-' + kind + ']').hidden = enabled;
+        form.querySelector('[data-shared-bucket-' + kind + ']').hidden = !enabled;
+      }
+      const quotas = form.querySelector('[data-quota-options]');
+      quotas.hidden = !enabled;
+      quotas.querySelectorAll('input').forEach(field => field.setCustomValidity(''));
+      quotas.querySelector('[name=total_quota_gib]').disabled = !enabled;
+      const userEnabled = enabled && options.querySelector('[name=user_id_prefix][type=checkbox]').checked;
+      quotas.querySelector('[data-user-quota]').hidden = !userEnabled;
+      quotas.querySelector('[name=user_quota_gib]').disabled = !userEnabled;
       const prefix = options.querySelector('[type=checkbox]');
       if (prefix && prefix.dataset.prefixLocked !== 'true') prefix.disabled = !shared.checked;
     });
@@ -93,6 +108,15 @@
       output.textContent = filesText('Storage path: {path}', {path}) + warning;
     });
   }
+  document.addEventListener('invalid', event => {
+    const field = event.target;
+    if (!field.closest('[data-connection-form]')) return;
+    if (['total_quota_gib', 'user_quota_gib'].includes(field.name)) {
+      field.setCustomValidity(filesText('Enter a positive storage limit in GiB, or leave it blank.'));
+    } else if (field.name === 'bucket' && field.validity.valueMissing) {
+      field.setCustomValidity(filesText('Shared connections require a bucket.'));
+    }
+  }, true);
   document.addEventListener('DOMContentLoaded', refresh);
   document.addEventListener('htmx:afterSwap', refresh);
   document.addEventListener('change', refresh);

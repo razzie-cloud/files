@@ -143,11 +143,18 @@ func (s *Store) SizeWriteLock(ctx context.Context, bucket string, keys []string)
 // a delete fails, and cancelled uploads can have reached S3. Unknown outcomes
 // invalidate totals instead of displaying invented numbers.
 func FinishSizeWrite(ctx context.Context, conn *sql.Conn, bucket string, changes []SizeChange, known bool) error {
+	return FinishQuotaWrite(ctx, conn, bucket, changes, known, "")
+}
+
+func FinishQuotaWrite(ctx context.Context, conn *sql.Conn, bucket string, changes []SizeChange, known bool, operation string) error {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err = quotaGate(ctx, tx, bucket); err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(ctx, `UPDATE size_buckets SET generation=generation+1 WHERE id=$1`, bucket); err != nil {
 		return err
 	}
@@ -163,6 +170,11 @@ func FinishSizeWrite(ctx context.Context, conn *sql.Conn, bucket string, changes
 	}
 	if err != nil {
 		return err
+	}
+	if known && operation != "" {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM quota_reservations WHERE operation_id=$1`, operation); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

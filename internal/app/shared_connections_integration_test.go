@@ -45,7 +45,7 @@ func TestSharedConnectionAuthorizationAndMappings(t *testing.T) {
 		handler.ServeHTTP(out, r)
 		return out
 	}
-	values := url.Values{"name": {"Shared storage"}, "provider": {"AWS"}, "region": {"us-east-1"}, "path_style": {"on"}, "access_mode": {"writable"}, "conditional_writes": {"on"}, "access_key": {"shared-access-value"}, "secret_key": {"shared-secret-value"}, "shared": {"on"}, "user_id_prefix": {"on"}}
+	values := url.Values{"name": {"Shared storage"}, "provider": {"AWS"}, "region": {"us-east-1"}, "path_style": {"on"}, "access_mode": {"writable"}, "conditional_writes": {"on"}, "access_key": {"shared-access-value"}, "secret_key": {"shared-secret-value"}, "bucket": {"bucket"}, "shared": {"on"}, "user_id_prefix": {"on"}}
 	if out := request("POST", "/connections", member, false, values); out.Code != 403 {
 		t.Fatal("member created shared connection", out.Code, out.Body.String())
 	}

@@ -6,7 +6,7 @@ for development invariants.
 - [Authentication and proxy setup](#authentication)
 - [Sharing](#sharing) and [Google Cast](#google-cast)
 - [Configuration](#configuration) and [storage setup](#using-storage)
-- [Directory sizes](#directory-sizes)
+- [Directory sizes](#directory-sizes) and [storage quotas](#optional-storage-quotas)
 - [Secrets, recovery, and legacy upgrades](#secret-storage-and-recovery)
 - [Development](#development-and-checks) and [image publishing](#publish-an-image)
 - [Health probes](#health-probes) and [logging](#logging)
@@ -460,9 +460,10 @@ does not follow a rename/move, and folder shares reflect their current contents.
 
 ### Fixed buckets and connection actions
 
-Every connection card has **Use connection**, which opens directory/notebook
-setup with that connection selected. Connection setup includes **Fixed bucket
-(optional)**. Leave it blank to choose a bucket for each mapping. When set, the
+Every connection card has **Use connection**, which opens directory setup with
+that connection selected. Personal connection setup includes **Fixed bucket
+(optional)**. Leave it blank to choose a bucket for each mapping. Shared
+connections require an explicit bucket, even when storage limits are unlimited. When set, the
 mapping form fills that bucket and makes it read-only; changing the connection
 updates this field and restores a draft bucket when returning to an unrestricted
 connection. Handlers, storage constructors and locking SQL triggers reject bucket
@@ -499,6 +500,91 @@ Mappings, encryption passwords and recovery records remain personal. Users never
 receive the shared S3 credentials. Files and Notes own independent connection
 records: sharing within one service does not copy settings into the other.
 The directory form previews the effective path when choosing a connection.
+
+### Optional storage quotas
+
+Administrators can set **Total limit (GiB)** on any shared
+connection. Connections with user ID prefixing also support **Storage limit per
+user (GiB, optional)**, applying the same individual allowance to every user.
+Leave either field blank for unlimited storage at that level. Personal
+connections do not have quota settings. Limits are stored as exact integer bytes;
+1 GiB is 1,073,741,824 bytes. Positive fractional GiB values are accepted when
+they represent an integer number of bytes.
+
+The total covers current object bytes in the connection's entire fixed bucket,
+including objects outside attached directory mappings. A per-user limit covers
+that user's complete UUID prefix. Overlapping mappings count objects once;
+detaching a directory keeps its objects chargeable. Encryption overhead counts;
+historical versions and unfinished multipart uploads do not. Credentials must
+permit recursive listing of each applicable quota scope. Quotas do not represent
+the provider's complete storage bill.
+
+For example, 20 GiB per user and 100 GiB total enforce both limits. Per-user-only
+limits impose no common pool ceiling. A common connection without user ID
+prefixing has one total limit. Connection cards and directory information show
+applicable measured usage and limits. **Size pending** means the baseline or a
+recovery scan is incomplete; reads, deletion and operations with no positive byte
+growth remain available, but unmeasured growth is rejected until reconciliation.
+The elected scheduler checks every minute; large scans and storage outages can
+delay completion. Lowering a limit below current usage retains every object and
+blocks growth. In-flight reserved capacity is not revoked by a lower limit.
+
+Uploads reserve capacity in PostgreSQL before passing bytes to S3, in bounded
+windows with an exact-size fallback near the limit. Reservations cover both the
+common pool and the affected user's prefix and coordinate all Files replicas.
+Writes through other saved connections to the same recognized physical bucket
+also obey its configured quotas; overlapping policies use the stricter limit.
+Provider endpoint aliases are distinct namespaces, as for directory accounting.
+Replacements charge positive growth relative to the old object's stored size.
+Moves reserve space for a full destination copy until source deletion succeeds;
+a move can therefore require temporary free capacity despite having zero final
+growth. Both copies count if source removal fails.
+
+Quota scope records persist independently of mappings. A pending reservation is
+a durable write record, including when its byte amount is zero. Unknown outcomes
+invalidate measurements; reservations are never released by elapsed time alone.
+The existing River workers reconcile complete raw S3 listings and publish only
+with a stable generation and the exclusive bucket publication lock. This prevents
+publication during active Files writes, repairs interrupted accounting and
+releases recovered reservations. A confirmed S3 write remains successful even if
+its accounting update fails; retained reservations protect its capacity until
+recovery. Quota metadata shares the existing PostgreSQL database and requires no
+new service, volume, credentials or runtime configuration.
+
+S3 and PostgreSQL have no shared transaction. Direct S3 access, another app,
+endpoint aliases, old Files replicas and database-session loss during an S3
+request remain outside a strict distributed quota guarantee. Reconciliation
+repairs drift; provider-side quotas can additionally constrain external clients.
+Periodic full scans run on the same daily schedule as directory sizes.
+
+### Upgrading shared connections and enabling quotas
+
+Upgrade every Files replica before enabling quotas. Old binaries cannot enforce
+these limits. Back up PostgreSQL before upgrading; the migration is additive and
+does not move or remove S3 objects or replace credentials. Quotas default to
+unlimited.
+
+Existing shared connections without a fixed bucket remain saved but cannot open
+storage until an administrator explicitly selects their bucket. Connections with
+mappings in several buckets must first detach incompatible mappings, retaining
+all S3 objects, then select a bucket; create separate shared connections for the
+other buckets and attach their directories again. No bucket is inferred or
+silently chosen. Personal connections retain their optional bucket behavior.
+
+Enabling a quota schedules a new complete baseline. Growth remains blocked while
+it is pending. Preserve quota reservations and scopes during normal operation;
+do not clear them to free capacity. After a database restore or any manual
+accounting repair, stop writers and rebuild quota measurements before admitting
+quota-governed writes. Derived byte totals alone are not authorization to release
+an unresolved reservation.
+
+Quota regression tests cover concurrent pool reservations, independent user
+limits, physical aliases, exact byte conversion, encrypted replacements,
+copy/delete failures, detached mappings, retained crash reservations and legacy
+multi-bucket upgrades. Browser acceptance covers settings, usage cards and
+directory information in English/Hungarian, light/dark, at 320/390/768/1440
+pixels, including alignment, overflow, retained drafts and localized validation.
+Set `FILES_BROWSER_SCREENSHOTS` to save those production-template fixtures.
 
 ## Secret storage and recovery
 
