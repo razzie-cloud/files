@@ -499,7 +499,17 @@ users mapping the same bucket/prefix to access the same objects.
 Mappings, encryption passwords and recovery records remain personal. Users never
 receive the shared S3 credentials. Files and Notes own independent connection
 records: sharing within one service does not copy settings into the other.
-The directory form previews the effective path when choosing a connection.
+Regular users see a shared connection's name, access policy and quotas, with
+**Managed by your administrator**. Its provider, endpoint, region, bucket and
+physical UUID prefix are omitted from connection/directory pages and browser
+data. Administrators retain the full configuration; personal connections keep
+their owner-visible details. Relative directory prefixes remain visible and
+editable during creation. Shared-directory creation and access tests resolve the
+fixed bucket on the server without requiring it in the form.
+The directory form previews only the relative path for managed shared
+connections, and the effective S3 path for personal connections and administrators.
+This limits configuration disclosure; bucket permissions must still deny
+unauthorized direct access even when the location is known.
 
 ### Optional storage quotas
 

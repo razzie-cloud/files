@@ -87,6 +87,11 @@
       const form = output.closest('form');
       const option = form.querySelector('[name=connection_id]')?.selectedOptions[0];
       const bucketField = form.querySelector('[name=bucket]');
+      const managed = option?.dataset.managed === 'true';
+      const bucketGroup = form.querySelector('[data-directory-bucket]');
+      bucketGroup.hidden = managed;
+      bucketField.disabled = managed;
+      bucketField.required = !managed;
       const fixed = option?.dataset.fixedBucket || '';
       if (fixed) {
         if (bucketField.dataset.bucketFixed !== 'true') bucketField.dataset.freeBucket = bucketField.value;
@@ -103,9 +108,13 @@
       const bucket = bucketField.value.trim() || 'bucket';
       const prefix = form.querySelector('[name=prefix]').value.trim().replace(/^\/+|\/+$/g, '');
       const userPrefix = option.dataset.userIdPrefix === 'true' ? output.dataset.owner + '/' : '';
-      const path = 's3://' + bucket + '/' + userPrefix + (prefix ? prefix + '/' : '');
-      const warning = option.dataset.shared === 'true' && !userPrefix ? ' ' + filesText('Other users mapping this location access the same objects.') : '';
-      output.textContent = filesText('Storage path: {path}', {path}) + warning;
+      const warning = option.dataset.shared === 'true' && option.dataset.userIdPrefix !== 'true' ? ' ' + filesText('Other users mapping this location access the same objects.') : '';
+      if (managed) {
+        output.textContent = filesText('Directory path: {path}', {path: prefix ? prefix + '/' : '/'}) + warning;
+      } else {
+        const path = 's3://' + bucket + '/' + userPrefix + (prefix ? prefix + '/' : '');
+        output.textContent = filesText('Storage path: {path}', {path}) + warning;
+      }
     });
   }
   document.addEventListener('invalid', event => {

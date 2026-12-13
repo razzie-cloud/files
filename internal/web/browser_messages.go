@@ -20,6 +20,7 @@ var browserSources = []string{
 	"Connection could not be saved. Your entries are still here; check your connection and retry.",
 	"Could not load folders. Collapse and expand this folder to retry.",
 	"Device selection canceled.",
+	"Directory path: {path}",
 	"Disconnecting the Cast session…",
 	"File action",
 	"Loading folders…",

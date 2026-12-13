@@ -45,6 +45,9 @@ func (f *shareListRepo) Directories(_ context.Context, owner string) ([]store.Di
 	}
 	return out, nil
 }
+func (f *shareListRepo) Connections(context.Context, string) ([]store.Connection, error) {
+	return nil, nil
+}
 func (f *shareListRepo) Directory(_ context.Context, owner, id string) (store.Directory, error) {
 	for _, d := range f.directories {
 		if d.Owner == owner && d.ID == id {

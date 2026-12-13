@@ -30,9 +30,6 @@ func (r firstUseRepo) Connections(_ context.Context, owner string) ([]store.Conn
 	if owner != testOwner {
 		r.t.Fatalf("connections queried for %q", owner)
 	}
-	if len(r.directories) != 0 {
-		r.t.Fatal("populated home unnecessarily queried connections")
-	}
 	return r.connections, r.err
 }
 

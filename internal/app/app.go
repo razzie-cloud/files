@@ -75,6 +75,24 @@ type view struct {
 	Folders                                     []folderNode
 }
 
+// Shared storage configuration is only rendered for verified administrators.
+func (v view) ShowConnectionDetails(c store.Connection) bool {
+	return !c.Shared || v.Admin
+}
+
+func (v view) ShowDirectoryLocation(d store.Directory) bool {
+	if v.Connection != nil && v.Connection.ID == d.ConnectionID {
+		return v.ShowConnectionDetails(*v.Connection)
+	}
+	for _, c := range v.Connections {
+		if c.ID == d.ConnectionID {
+			return v.ShowConnectionDetails(c)
+		}
+	}
+	// An unresolved connection must not disclose a possibly shared location.
+	return false
+}
+
 // EntrySummary describes only the entries rendered on the current listing page.
 func (v view) EntrySummary() string {
 	folders := 0
@@ -412,12 +430,11 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := view{Page: "home", Directories: dirs}
-	if len(dirs) == 0 {
-		v.Connections, e = s.Repo.Connections(r.Context(), user(r).ID)
-		if e != nil {
-			s.fail(w, r, e, 500)
-			return
-		}
+	// Directory cards need the connection policy to decide whether to show buckets.
+	v.Connections, e = s.Repo.Connections(r.Context(), user(r).ID)
+	if e != nil {
+		s.fail(w, r, e, 500)
+		return
 	}
 	s.render(w, r, v)
 }

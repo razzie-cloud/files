@@ -84,7 +84,7 @@ func TestFixedBucketPolicyAndConnectionDefaults(t *testing.T) {
 			}
 			out = request("GET", "/directories/new?connection="+c.ID, member, false, nil)
 			bucketInput := regexp.MustCompile(`<input[^>]*name="bucket"[^>]*>`).FindString(out.Body.String())
-			if out.Code != 200 || !strings.Contains(bucketInput, `value="test"`) || !strings.Contains(bucketInput, "readonly") {
+			if out.Code != 200 || (shared && (strings.Contains(out.Body.String(), `value="test"`) || !strings.Contains(bucketInput, "disabled"))) || (!shared && (!strings.Contains(bucketInput, `value="test"`) || !strings.Contains(bucketInput, "readonly"))) {
 				t.Fatal("fixed bucket not prefilled/read-only", out.Code, bucketInput)
 			}
 			// The local S3 fixture needs explicit path-style addressing; existing saved

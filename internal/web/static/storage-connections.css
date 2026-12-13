@@ -2,8 +2,11 @@
 .storage-intro { margin: -1rem 0 1.8rem; font-size: .85rem; color: var(--pico-muted-color); }
 .connection-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1.4rem; }
 .connection-grid>* { min-width: 0; }
+/* Keep action rows aligned when managed cards omit provider configuration. */
+.connection-card { display: grid; grid-template-rows: subgrid; grid-row: span 6; row-gap: 0; }
 .connection-card .connection-line { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.2rem; }
 .connection-line h2 { margin: 0 0 .25rem; }
+.connection-line h2:last-child { margin-bottom: 0; }
 .connection-line p { margin: 0; font-size: .8rem; }
 .connection-card .info-list { margin: 0; }
 .connection-card .info-list div { align-items: baseline; }
