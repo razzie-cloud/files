@@ -9,9 +9,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"image"
-	_ "image/jpeg"
-	_ "image/png"
 	"io"
 	"net/http"
 	"net/url"
@@ -153,13 +150,13 @@ func (s *Server) mediaURL(v store.Share, relative, ticket string) string {
 
 // Validate at most 64 KiB, including for HEAD and range requests. This checks
 // container/header identity, not codec compatibility or full-file integrity.
-func validateCastMedia(ctx context.Context, fs storage.FS, key string) (storage.Entry, error) {
+func validateCastVideo(ctx context.Context, fs storage.FS, key string) (storage.Entry, error) {
 	info, err := fs.Stat(ctx, key)
 	if err != nil {
 		return info, err
 	}
 	kind := castType(key)
-	if info.Directory || kind == "" || info.Size < 12 {
+	if info.Directory || kind != "video/mp4" || info.Size < 12 {
 		return info, errCastMedia
 	}
 	in, err := fs.Open(ctx, key, 0, min(info.Size-1, 65535))
@@ -174,57 +171,46 @@ func validateCastMedia(ctx context.Context, fs storage.FS, key string) (storage.
 	if err != nil {
 		return info, err
 	}
-	if kind == "video/mp4" {
-		if len(data) < 16 || string(data[4:8]) != "ftyp" {
+	if len(data) < 16 || string(data[4:8]) != "ftyp" {
+		return info, errCastMedia
+	}
+	size := int(binary.BigEndian.Uint32(data[:4]))
+	if size < 16 || size > len(data) || size%4 != 0 {
+		return info, errCastMedia
+	}
+	allowed := false
+	for offset := 8; offset < size; offset += 4 {
+		if offset == 12 {
+			continue
+		} // minor version
+		switch string(data[offset : offset+4]) {
+		case "isom", "iso2", "iso3", "iso4", "iso5", "iso6", "mp41", "mp42", "avc1", "hvc1", "hev1":
+			allowed = true
+		case "avif", "avis", "heic", "heix", "mif1", "msf1":
 			return info, errCastMedia
 		}
-		size := int(binary.BigEndian.Uint32(data[:4]))
-		if size < 16 || size > len(data) || size%4 != 0 {
+	}
+	if !allowed || info.Size < int64(size+8) || len(data) < size+8 {
+		return info, errCastMedia
+	}
+	// Require a plausible next ISO BMFF box as well as ftyp. Payloads
+	// and later boxes remain streamed, so this is not a full-file parser.
+	next := uint64(binary.BigEndian.Uint32(data[size : size+4]))
+	header := uint64(8)
+	if next == 1 {
+		if len(data) < size+16 {
 			return info, errCastMedia
 		}
-		allowed := false
-		for offset := 8; offset < size; offset += 4 {
-			if offset == 12 {
-				continue
-			} // minor version
-			switch string(data[offset : offset+4]) {
-			case "isom", "iso2", "iso3", "iso4", "iso5", "iso6", "mp41", "mp42", "avc1", "hvc1", "hev1":
-				allowed = true
-			case "avif", "avis", "heic", "heix", "mif1", "msf1":
-				return info, errCastMedia
-			}
-		}
-		if !allowed || info.Size < int64(size+8) || len(data) < size+8 {
-			return info, errCastMedia
-		}
-		// Require a plausible next ISO BMFF box as well as ftyp. Payloads
-		// and later boxes remain streamed, so this is not a full-file parser.
-		next := uint64(binary.BigEndian.Uint32(data[size : size+4]))
-		header := uint64(8)
-		if next == 1 {
-			if len(data) < size+16 {
-				return info, errCastMedia
-			}
-			next = binary.BigEndian.Uint64(data[size+8 : size+16])
-			header = 16
-		}
-		if next != 0 && (next < header || next > uint64(info.Size-int64(size))) {
-			return info, errCastMedia
-		}
-		switch string(data[size+4 : size+8]) {
-		case "moov", "mdat", "free", "skip", "wide", "uuid", "pdin", "sidx", "moof":
-		default:
-			return info, errCastMedia
-		}
-	} else {
-		cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
-		expected := "jpeg"
-		if kind == "image/png" {
-			expected = "png"
-		}
-		if err != nil || format != expected || cfg.Width < 1 || cfg.Height < 1 {
-			return info, errCastMedia
-		}
+		next = binary.BigEndian.Uint64(data[size+8 : size+16])
+		header = 16
+	}
+	if next != 0 && (next < header || next > uint64(info.Size-int64(size))) {
+		return info, errCastMedia
+	}
+	switch string(data[size+4 : size+8]) {
+	case "moov", "mdat", "free", "skip", "wide", "uuid", "pdin", "sidx", "moof":
+	default:
+		return info, errCastMedia
 	}
 	return info, nil
 }
@@ -246,7 +232,7 @@ func (s *Server) describePlayback(ctx context.Context, fs storage.FS, v store.Sh
 		if castType(key) != "video/mp4" {
 			return out, errCastMedia
 		}
-		if _, err := validateCastMedia(ctx, fs, key); err != nil {
+		if _, err := validateCastVideo(ctx, fs, key); err != nil {
 			return out, err
 		}
 		out.Media = &castEntry{Name: path.Base(key), Path: relative, URL: s.mediaURL(v, relative, ticket), MIME: "video/mp4"}
@@ -497,7 +483,11 @@ func (s *Server) publicMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer fs.Close()
-	info, err := validateCastMedia(ctx, fs, key)
+	if mode == "slideshow" {
+		s.serveCastPhoto(w, r.WithContext(ctx), fs, key)
+		return
+	}
+	info, err := validateCastVideo(ctx, fs, key)
 	if err != nil {
 		playbackError(w, err)
 		return

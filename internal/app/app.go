@@ -41,6 +41,7 @@ type Server struct {
 	uploads          chan struct{}
 	health           *health.Monitor
 	shares           shareCache
+	photoSlot        chan struct{}
 	passwordSlots    chan struct{}
 	passwordRate     *rate.Limiter
 }
@@ -127,6 +128,7 @@ func New(cfg config.Config, repo store.Repository, secretStore *secrets.Store, f
 		return nil, e
 	}
 	s := &Server{identityVerifier: verifier, Config: cfg, Repo: repo, Secrets: secretStore, Storage: factory, Policy: policy, templates: t, uploads: make(chan struct{}, cfg.MaxUploads),
+		photoSlot:     make(chan struct{}, 1),
 		passwordSlots: make(chan struct{}, 2), passwordRate: rate.NewLimiter(2, 5),
 		health: health.New(health.Check{Name: "postgres", Ping: func(ctx context.Context) error { return repo.Ping(ctx) }})}
 	if cfg.NATSInstanceFrom != "" {

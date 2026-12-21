@@ -43,10 +43,14 @@
       });
     },
     async load(op, entry) {
-      // Detect authorization/expiry failures directly; Cast LOAD errors cannot
-      // reliably distinguish them from unsupported codecs. Never send cookies.
-      const response = await fetch(entry.url, { method: "HEAD", credentials: "omit", redirect: "error", cache: "no-store" });
-      if (!response.ok) throw { authorization: [401, 403, 404, 410].includes(response.status) };
+      // Keep preparation errors separate from the receiver's LOAD failure.
+      let response;
+      try {
+        response = await fetch(entry.url, { method: "HEAD", credentials: "omit", redirect: "error", cache: "no-store" });
+      } catch {
+        throw { preparationStatus: 0 };
+      }
+      if (!response.ok) throw { preparationStatus: response.status, authorization: [401, 403, 404, 410].includes(response.status) };
       if (controller.operation !== op || op.disconnected || context.getCurrentSession() !== op.session) throw new Error("stale session");
       const info = new chrome.cast.media.MediaInfo(entry.url, entry.mime);
       info.streamType = op.data.mode === "slideshow" ? chrome.cast.media.StreamType.OTHER : chrome.cast.media.StreamType.BUFFERED;

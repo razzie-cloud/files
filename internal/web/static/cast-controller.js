@@ -127,14 +127,19 @@ class FilesCastController {
     } catch (error) {
       if (!this.current(op) || connection !== op.connection) return;
       failed = true;
+      let message = "The Cast device could not load {name}. Check its connection and format support.";
+      if (error?.authorization) message = "Playback access expired, was revoked, or the source disappeared. Start again to continue.";
+      else if (error?.preparationStatus === 413) message = "{name} is too large to cast. Try a smaller copy.";
+      else if (error?.preparationStatus === 415) message = "Files could not read {name}. Check the file format or try a new copy.";
+      else if (error?.preparationStatus != null) message = "Could not prepare {name} for casting. Check the connection and try again.";
       if (!op.loaded || error?.authorization) {
-        this.stop(error?.authorization ? "Playback access expired, was revoked, or the source disappeared. Start again to continue." : "Unable to cast {name}. Check device format support and try again.", {name: entry.name});
+        this.stop(message, {name: entry.name});
       } else {
         // Leave manual retry/skip available without cycling through failures.
         op.playing = false;
         op.failed = position;
         if (op.desired === position) op.desired = null;
-        this.report("Unable to cast {name}. Retry or choose another picture.", {name: entry.name});
+        this.report(message, {name: entry.name});
         this.arm(op, Infinity);
       }
     } finally {

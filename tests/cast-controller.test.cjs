@@ -263,3 +263,30 @@ test('late picker selection cannot terminate a newer active cast', async () => {
   assert.equal(f.stopped.length, 0);
   assert.equal(f.creates, 1);
 });
+
+test('preparation and receiver failures stay distinct during a slideshow', async () => {
+  const f = fixture();
+  await f.begin();
+  f.loads[0].resolve();
+  await flush();
+  f.c.move(1);
+  await flush();
+  for (const [failure, expected] of [
+    [{preparationStatus: 413}, /1.jpg is too large/],
+    [{preparationStatus: 415}, /Files could not read 1.jpg/],
+    [{preparationStatus: 0}, /Could not prepare 1.jpg/],
+    [{preparationStatus: 502}, /Could not prepare 1.jpg/],
+    [new Error('LOAD failed'), /Cast device could not load 1.jpg/],
+  ]) {
+    f.loads.at(-1).reject(failure);
+    await flush();
+    assert.match(f.c.message, expected);
+    assert.equal(f.c.operation.playing, false);
+    f.c.retry();
+    await flush();
+    assert.equal(f.loads.at(-1).entry.name, '1.jpg');
+  }
+  f.loads.at(-1).resolve();
+  await flush();
+  assert.equal(f.c.operation.displayed, 1);
+});

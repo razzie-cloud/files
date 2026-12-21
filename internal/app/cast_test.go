@@ -198,7 +198,7 @@ func TestPublicCastPasswordDelegationAndScope(t *testing.T) {
 	// A fresh server/replica needs only the persisted snapshot and key.
 	second, _ := cachedCastServer(t, f, true)
 	suffix := "/media?" + first.RawQuery
-	if got := castRequest(second, v, "GET", suffix, "", nil); got.Code != 200 || !bytes.Equal(got.Body.Bytes(), j) {
+	if got := castRequest(second, v, "GET", suffix, "", nil); got.Code != 200 || got.Header().Get("Content-Type") != "image/jpeg" {
 		t.Fatal("ticket failed across instances", got.Code)
 	}
 	for _, relative := range []string{"other.jpg", "nested/deep/c.jpg", "nested/movie.mp4", "../other.jpg", "nested2/a.jpg"} {
@@ -459,4 +459,85 @@ func TestCastPublicOriginSessionAndParentDeadlines(t *testing.T) {
 	if w := castRequest(s, v, "GET", "/slideshow?ticket="+expiredTicket, "", nil); w.Code != 403 {
 		t.Fatal("expired ticket accepted", w.Code)
 	}
+}
+
+func TestCastPhotoPreparation(t *testing.T) {
+	// EXIF orientation 6 rotates the landscape source clockwise. Two legal
+	// JPEG comment segments push the frame header past the old 64 KiB probe.
+	src := image.NewGray(image.Rect(0, 0, 1600, 800))
+	for y := 0; y < 800; y++ {
+		for x := 800; x < 1600; x++ {
+			src.Pix[y*src.Stride+x] = 255
+		}
+	}
+	var raw bytes.Buffer
+	if err := jpeg.Encode(&raw, src, nil); err != nil {
+		t.Fatal(err)
+	}
+	var photo bytes.Buffer
+	photo.Write(raw.Bytes()[:2])
+	photo.WriteString("\xff\xe1\x00\x22Exif\x00\x00II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00")
+	for range 2 {
+		photo.WriteString("\xff\xfe\x80\x02")
+		photo.Write(bytes.Repeat([]byte("X"), 32768))
+	}
+	photo.Write(raw.Bytes()[2:])
+	if _, err := jpeg.Decode(bytes.NewReader(photo.Bytes())); err != nil {
+		t.Fatal(err)
+	}
+	var landscape bytes.Buffer
+	if err := png.Encode(&landscape, image.NewNRGBA(src.Bounds())); err != nil {
+		t.Fatal(err)
+	}
+	f := &castFS{files: map[string][]byte{"photos/camera.JPG": photo.Bytes(), "photos/large.png": landscape.Bytes(), "photos/broken.jpg": raw.Bytes()[:raw.Len()/2]}}
+	s, v := cachedCastServer(t, f, false)
+	for _, tc := range []struct {
+		name          string
+		width, height int
+	}{{"camera.JPG", 360, 720}, {"large.png", 1280, 640}} {
+		route := "/media?path=" + tc.name
+		head := castRequest(s, v, "HEAD", route, "", nil)
+		get := castRequest(s, v, "GET", route, "", nil)
+		if head.Code != 200 || get.Code != 200 || head.Body.Len() != 0 || head.Header().Get("Content-Length") != strconv.Itoa(get.Body.Len()) {
+			t.Fatalf("%s HEAD %d GET %d length %d", tc.name, head.Code, get.Code, get.Body.Len())
+		}
+		pic, _, err := image.Decode(bytes.NewReader(get.Body.Bytes()))
+		if err != nil || pic.Bounds() != image.Rect(0, 0, tc.width, tc.height) {
+			t.Fatalf("bad dimensions or encoding for %s: %v", tc.name, err)
+		}
+		if tc.name == "camera.JPG" {
+			top, _, _, _ := pic.At(100, 50).RGBA()
+			bottom, _, _, _ := pic.At(100, 650).RGBA()
+			if top > 1000 || bottom < 64000 || bytes.Contains(get.Body.Bytes(), []byte("Exif")) {
+				t.Fatal("incorrect orientation or retained metadata")
+			}
+		} else if _, _, _, a := pic.At(0, 0).RGBA(); a != 0 {
+			t.Fatal("lost PNG transparency")
+		}
+	}
+	if w := castRequest(s, v, "HEAD", "/media?path=broken.jpg", "", nil); w.Code != 415 {
+		t.Fatalf("truncated JPEG: %d", w.Code)
+	}
+}
+
+func TestCastPhotoLimits(t *testing.T) {
+	j, _ := castPictures(t)
+	// A valid frame header claiming 100 megapixels must be rejected before decoding.
+	frame := bytes.Index(j, []byte{0xff, 0xc0})
+	if frame < 0 {
+		t.Fatal("missing frame header")
+	}
+	copy(j[frame+5:], []byte{0x27, 0x10, 0x27, 0x10})
+	f := &castFS{files: map[string][]byte{"photos/huge.jpg": j}}
+	s, v := cachedCastServer(t, f, false)
+	if w := castRequest(s, v, "HEAD", "/media?path=huge.jpg", "", nil); w.Code != 413 {
+		t.Fatalf("oversized photo: %d", w.Code)
+	}
+	s.photoSlot <- struct{}{}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := s.castPhoto(ctx, f, "photos/huge.jpg"); err != context.Canceled {
+		t.Fatal(err)
+	}
+	<-s.photoSlot
 }

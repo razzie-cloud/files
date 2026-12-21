@@ -254,12 +254,23 @@ the capability URL as Referer; keep raw capability URLs out of logs.
 
 Choose **Cast** beside an MP4, or **Cast slideshow** above a folder listing,
 including the directory root. The sender uses Google's Default Media Receiver
-without registration, transcoding, or a custom receiver. H.264 MP4 is the
+without registration or a custom receiver. Videos stream unchanged. H.264 MP4 is the
 compatibility baseline; HEVC depends on the receiver and the file's codecs.
 JPEG/PNG slideshows include direct children across all listing pages, sorted by
-filename, within `MAX_LIST_ENTRIES`. Originals are delivered unchanged; large
-photos, portrait orientation, repeated image loads, and receiver idle behavior
-still need real-device validation.
+filename, within `MAX_LIST_ENTRIES`. Files prepares an in-memory copy for Cast,
+applies JPEG EXIF orientation and fits the picture within 1280×720 without
+upscaling or cropping. The copy keeps its JPEG or PNG format and omits source
+metadata. PNG transparency is preserved. Original objects, downloads and
+previews are unchanged. Repeated loads and idle behavior still need real-device
+validation.
+
+To bound memory, each replica prepares one picture at a time. Inputs are
+limited to 64 MiB, 32,768 pixels per side and 52 megapixels for JPEG or
+24 megapixels for PNG. Both the sender's HEAD check and the receiver's GET
+prepare the picture independently. Byte ranges apply to the prepared copy.
+If Files rejects a picture as too large (413) or unreadable (415), try a
+smaller or freshly exported copy. A receiver load error after a successful
+check can also indicate that the device cannot reach the share host.
 
 Use HTTPS in supported desktop/Android Chrome, with the browser and receiver on
 the same reachable network. The receiver must reach the public `SHARE_ORIGIN`
@@ -306,8 +317,9 @@ form POST `/s/{share}/cast` describes public playback. Capability GET/HEAD
 `/s/{share}/media?path=...` delivers validated MP4/JPEG/PNG with ranges; GET
 `/s/{share}/slideshow?path=...` returns the bounded picture manifest. Password
 capabilities add a `ticket` query parameter. URLs/tickets are credentials: keep
-in memory and out of logs or persistent browser storage. Header validation reads
-at most 64 KiB, and does not establish full-file integrity or codec support.
+in memory and out of logs or persistent browser storage. MP4 header validation reads
+at most 64 KiB and does not establish full-file integrity or codec support.
+Photos are decoded in full before delivery.
 Ordinary download/preview semantics are unchanged.
 
 Sender tests: `node tests/cast-controller.test.cjs` (Node 22+). Browser adapter

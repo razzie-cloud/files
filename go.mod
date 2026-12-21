@@ -4,6 +4,7 @@ go 1.27
 
 require (
 	aidanwoods.dev/go-paseto v1.6.0
+	github.com/disintegration/imaging v1.6.2
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.7.6
 	github.com/nats-io/nats.go v1.55.0
@@ -15,6 +16,7 @@ require (
 	github.com/riverqueue/river/rivertype v0.27.0
 	github.com/yuin/goldmark v1.7.16
 	golang.org/x/crypto v0.57.0
+	golang.org/x/image v0.45.0
 	golang.org/x/net v0.60.0
 	golang.org/x/sync v0.23.0
 	golang.org/x/text v0.42.0

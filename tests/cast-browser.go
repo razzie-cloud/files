@@ -65,7 +65,11 @@ func main() {
 					panic("media preflight must be HEAD")
 				}
 				bump("heads")
-				return browser.Response{Headers: map[string]string{"Access-Control-Allow-Origin": "https://files.example.test"}}
+				status := 200
+				if count("reject") > 0 {
+					status = 415
+				}
+				return browser.Response{Status: status, Headers: map[string]string{"Access-Control-Allow-Origin": "https://files.example.test"}}
 			}
 			if strings.Contains(u.Path, "/remove/test") {
 				bump("remove")
@@ -243,6 +247,16 @@ fakeCast.emit('session',{sessionState:'SESSION_ENDED'});
 }
 `)
 		}
+		bump("reject")
+		b.Run(`
+const loads=fakeCast.loads.length;
+el('[data-cast]').dataset.cast='/s/existing/cast';
+await click('Cast slideshow');
+fakeCast.choose();
+await status('Files could not read 0.jpg');
+assert(fakeCast.loads.length===loads);
+await wait(()=>!fakeCast.current);
+`)
 		b.AssertNoErrors()
 		fmt.Println("PASS SDK session stop/restart, connected-session replacement, late selection, controls, HTMX, and empty public folders")
 	})
